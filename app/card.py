@@ -11,6 +11,8 @@ from typing import Any
 
 import streamlit as st
 
+from core.astro import astro_backend
+
 REGIONAL_CAVEAT = (
     "Regional gridded/station archive data may differ from micro-climate and soil "
     "conditions at your individual farm."
@@ -39,24 +41,50 @@ def format_indicator_card_data(
         holdout_text = None
         period_splits_text = []
         weather_source = None
+        baseline_hit_rate = None
+        n_years_possible = None
+        window_used = None
+        chance_notice = None
     elif not indicator.get("testable_from_archive"):
         measured_text = "Not testable from precipitation archive alone (needs field observations)."
         provenance = None
         holdout_text = None
         period_splits_text = []
         weather_source = None
+        baseline_hit_rate = None
+        n_years_possible = None
+        window_used = None
+        chance_notice = None
     elif backtest is None:
         measured_text = "Not yet run against weather archive for this location."
         provenance = None
         holdout_text = None
         period_splits_text = []
         weather_source = None
+        baseline_hit_rate = None
+        n_years_possible = None
+        window_used = None
+        chance_notice = None
     else:
         provenance = backtest.get("data_provenance", "real")
         cfg = backtest.get("config_json") or {}
         weather_source = cfg.get("weather_source") or "Open-Meteo Historical Weather Archive"
         n_cond = backtest.get("n_condition_met", 0)
         n_hits = backtest.get("n_hits")
+        baseline_hit_rate = backtest.get("baseline_hit_rate")
+        if baseline_hit_rate is None:
+            baseline_hit_rate = cfg.get("baseline_hit_rate")
+        n_years_possible = backtest.get("n_years_possible")
+        if n_years_possible is None:
+            n_years_possible = cfg.get("n_years_possible")
+        window_used = backtest.get("window_used") or cfg.get("window_used")
+
+        p_adj = backtest.get("p_adjusted")
+        chance_notice = (
+            "Result not distinguishable from chance"
+            if (p_adj is not None and p_adj >= 0.05)
+            else None
+        )
 
         if cfg.get("status") == "not enough data" or n_cond < 5 or backtest.get("hit_rate") is None:
             measured_text = f"Not enough data (condition met in {n_cond} periods; minimum 5 required)."
@@ -66,11 +94,12 @@ def format_indicator_card_data(
             ci_lo = backtest["ci_low"] * 100.0
             ci_hi = backtest["ci_high"] * 100.0
             p_raw = backtest["p_value"]
-            p_adj = backtest["p_adjusted"]
             p_raw_str = f"{p_raw:.4f}" if p_raw is not None else "n/a (no negative-condition years)"
             p_adj_str = f"{p_adj:.4f}" if p_adj is not None else "n/a"
+            base_str = f"{baseline_hit_rate * 100.0:.1f}%" if baseline_hit_rate is not None else "n/a"
             measured_text = (
                 f"{n_hits} of {n_cond} {unit} ({rate_pct:.1f}%, "
+                f"permutation-null baseline: {base_str}, "
                 f"Wilson 95% CI: {ci_lo:.1f}%–{ci_hi:.1f}%, "
                 f"n={n_cond}, p={p_raw_str}, BH p_adj={p_adj_str})"
             )
@@ -121,6 +150,12 @@ def format_indicator_card_data(
         "source_url": indicator.get("source_url"),
         "weather_source": weather_source,
         "measured_result": measured_text,
+        "chance_notice": chance_notice,
+        "baseline_hit_rate": baseline_hit_rate,
+        "n_years_possible": n_years_possible,
+        "window_used": window_used,
+        "astro_method": astro_backend(),
+        "is_cached": bool(backtest.get("is_cached")) if backtest else False,
         "holdout_result": holdout_text,
         "period_splits": period_splits_text,
         "data_provenance": provenance,
@@ -156,7 +191,11 @@ def format_remedy_card_data(remedy: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def render_indicator_card(indicator: dict[str, Any], backtest: dict[str, Any] | None = None) -> None:
+def render_indicator_card(
+    indicator: dict[str, Any],
+    backtest: dict[str, Any] | None = None,
+    key_prefix: str = "",
+) -> None:
     """Render an indicator evidence card in Streamlit."""
     card = format_indicator_card_data(indicator, backtest)
 
@@ -180,13 +219,21 @@ def render_indicator_card(indicator: dict[str, Any], backtest: dict[str, Any] | 
 
         st.markdown(f"**Belief:** {card['belief']}")
         st.markdown(f"**Measured result:** {card['measured_result']}")
+        if card["chance_notice"]:
+            st.warning(f"**{card['chance_notice']}** (BH-adjusted p ≥ 0.05)")
 
         if card["data_provenance"]:
+            cached_tag = " · Source status: **cached**" if card["is_cached"] else ""
             st.caption(
-                f"Number provenance: **{card['data_provenance']}** · "
+                f"Number provenance: **{card['data_provenance']}**{cached_tag} · "
                 f"Discovery span: `{card['years_tested']}` · "
-                f"Rain-day threshold: `{card['rain_threshold_mm']} mm`"
+                f"Years condition possible: `{card['n_years_possible']}` · "
+                f"Rain-day threshold: `{card['rain_threshold_mm']} mm` · "
+                f"Window: `{card['window_used']}` · "
+                f"Calculation method: `{card['astro_method']}`"
             )
+        else:
+            st.caption(f"Calculation method: `{card['astro_method']}`")
         if card["holdout_result"]:
             st.markdown(f"**Confirmation holdout:** {card['holdout_result']}")
         if card["period_splits"]:
@@ -211,12 +258,12 @@ def render_indicator_card(indicator: dict[str, Any], backtest: dict[str, Any] | 
                 value="",
                 placeholder="Example: Observed rain on Adra start date at village gauge...",
                 disabled=True,
-                key=f"stub_record_{card['id']}",
+                key=f"{key_prefix}stub_record_{card['id']}",
             )
             st.caption("Stub only: personal farm record persistence is planned for a later milestone.")
 
 
-def render_remedy_card(remedy: dict[str, Any]) -> None:
+def render_remedy_card(remedy: dict[str, Any], key_prefix: str = "") -> None:
     """Render a folk remedy evidence card in Streamlit without dosing/prep instructions."""
     card = format_remedy_card_data(remedy)
 
@@ -260,6 +307,6 @@ def render_remedy_card(remedy: dict[str, Any]) -> None:
                 value="",
                 placeholder="Record field context only (no dosing or preparation steps)...",
                 disabled=True,
-                key=f"stub_record_{card['id']}",
+                key=f"{key_prefix}stub_record_{card['id']}",
             )
             st.caption("Stub only: personal record persistence is planned for a later milestone.")

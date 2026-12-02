@@ -63,6 +63,9 @@ def test_backtest_adra_and_full_suite_illustrative(tmp_path: Path) -> None:
     assert adra["p_adjusted"] is not None
     assert adra["p_adjusted"] >= adra["p_value"]
     assert adra["config_json"]["rain_threshold_mm"] == 2.5
+    assert adra["baseline_hit_rate"] is not None
+    assert adra["n_years_possible"] >= adra["n_condition_met"]
+    assert adra["window_used"]
     assert adra["holdout_json"] is not None
     assert len(adra["period_splits_json"]) == 2
     assert {sp["period"] for sp in adra["period_splits_json"]} == {"2000-2010", "2011-2021"}

@@ -63,7 +63,7 @@
     "source_quality": "secondary_report",
     "sources_json": [
       {
-        "citation": "Dubawa (2024), \"Can coconut and plantain leaf baths cure headaches?\"",
+        "citation": "Dubawa (2024), \"Can coconut, plantain leaf baths cure headaches?\"",
         "url": "https://dubawa.org/can-coconut-and-plantain-leaf-baths-cure-headaches/",
         "source_quality": "secondary_report"
       }
@@ -79,14 +79,14 @@
     "region_origin": "India (ethnomedicinal belief)",
     "evidence_label": "not_yet_tested",
     "has_safety_risk": false,
-    "evidence_summary": "Listed as an ethnomedicinal belief in a review (J Ethnic Foods 2022); no efficacy evidence reviewed.",
+    "evidence_summary": "Listed as an ethnomedicinal belief in a review (J Ethnic Foods 2022, Table 2); no efficacy evidence reviewed.",
     "safety_note": "Sudden, severe or unusual headache needs medical assessment.",
     "source_type": "review_mention",
     "source_quality": "secondary_report",
     "sources_json": [
       {
-        "citation": "J Ethnic Foods (2022) review listing ethnomedicinal belief",
-        "url": null,
+        "citation": "J Ethnic Foods (2022) review listing ethnomedicinal belief (Table 2)",
+        "url": "https://journalofethnicfoods.biomedcentral.com/articles/10.1186/s42779-022-00150-7/tables/2",
         "source_quality": "secondary_report"
       }
     ]

@@ -32,7 +32,7 @@ python -m venv .venv
 .\.venv\Scripts\python.exe -m pip install -r requirements.txt
 ```
 
-> **Note on `pyswisseph` (Windows):** `pyswisseph` distributes a source tarball without prebuilt Windows Python 3.12 wheels and requires Microsoft Visual C++ 14.0+ Build Tools to compile. If `pyswisseph` is not installed, `core/astro.py` automatically falls back to `ephem` with the standard Lahiri ayanamsa.
+> **Note on `pyswisseph` (Windows):** `pyswisseph` distributes a source tarball without prebuilt Windows Python 3.12 wheels and requires Microsoft Visual C++ 14.0+ Build Tools to compile. FolkLens uses `approximate sidereal (ephem + Lahiri offset)` on this environment rather than `pyswisseph`.
 
 ### 2. Initialize the SQLite database
 

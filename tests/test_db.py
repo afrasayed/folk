@@ -87,7 +87,8 @@ def test_init_db_loads_seed_and_addendum_data(tmp_path: Path) -> None:
     assert biotic == {"insects": 19, "birds": 17, "animals": 10}
 
     nak_dates = fetch_nakshatra_dates(db_file)
-    assert len(nak_dates) >= 8
+    assert len(nak_dates) == 29
+    assert any(r["source_quality"] == "secondary_report" for r in nak_dates)
 
     conn = get_connection(db_file)
     try:

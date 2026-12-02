@@ -94,7 +94,9 @@ def test_nakshatra_dates_table_comparison_and_flagging() -> None:
 
     by_id = {r["id"]: r for r in rows}
     assert by_id["NAK_BETTER_INDIA_UTTARA"]["flag_over_2_days"] is False
+    assert by_id["NAK_BETTER_INDIA_MAGHA"]["flag_over_2_days"] is False
     assert by_id["NAK_KANANI_ADRA"]["flag_over_2_days"] is False
+    assert by_id["NAK_KANANI_PURVA_ASHADHA"]["flag_over_2_days"] is False
 
     # Verify >2 day difference triggers flag_over_2_days=True
     synthetic_shifted = [

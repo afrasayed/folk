@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import sys
 from pathlib import Path
+from typing import Any
 
 import pandas as pd
 import streamlit as st
@@ -26,6 +27,16 @@ from db.init import (
     init_db,
 )
 
+COMPARE_LOCATION_NAMES = [
+    "Belagavi, North Interior Karnataka",
+    "Dharwad, North Interior Karnataka",
+    "Raichur, North Interior Karnataka",
+    "Tumakuru, South Interior Karnataka",
+    "Sirsi (Uttara Kannada), Malnad",
+    "Shivamogga, Malnad",
+    "Junagadh, Saurashtra (GAU)",
+]
+
 
 def _latest_by_indicator(
     results: list[dict], location_name: str, provenance_filter: str
@@ -40,6 +51,243 @@ def _latest_by_indicator(
         if ind_id not in latest:
             latest[ind_id] = row
     return latest
+
+
+@st.cache_data(show_spinner=False)
+def _cached_location_backtest(
+    location_name: str,
+    lat: float,
+    lon: float,
+    region: str | None,
+    rain_threshold_mm: float,
+    moon_window_days: int,
+    holdout_years: int,
+) -> dict[str, dict[str, Any]]:
+    """Run and cache backtests per (location, config) with save_to_db=False."""
+    rows = run_backtest_suite(
+        location_name=location_name,
+        lat=lat,
+        lon=lon,
+        region=region,
+        data_provenance="real",
+        rain_threshold_mm=rain_threshold_mm,
+        moon_window_days=moon_window_days,
+        holdout_years=holdout_years,
+        save_to_db=False,
+    )
+    return {r["indicator_id"]: r for r in rows}
+
+
+def _resolve_compare_backtest(
+    indicator: dict[str, Any],
+    location_name: str,
+    provenance_view: str,
+    all_backtests: list[dict[str, Any]],
+) -> dict[str, Any] | None:
+    """Return cached or live (save_to_db=False) backtest result for Compare tab."""
+    if indicator.get("entry_kind") == "decision_rule" or not indicator.get("testable_from_archive"):
+        return None
+
+    # 1. Check DB cache for matching location + provenance + config threshold
+    for row in all_backtests:
+        if (
+            row["indicator_id"] == indicator["id"]
+            and row["location"] == location_name
+            and row["data_provenance"] == provenance_view
+            and abs(float(row["rain_threshold_mm"]) - config.RAIN_DAY_THRESHOLD_MM) < 1e-9
+        ):
+            cached_row = dict(row)
+            cached_row["is_cached"] = True
+            return cached_row
+
+    if provenance_view == "illustrative":
+        return None
+
+    coords = config.DEFAULT_LOCATIONS[location_name]
+    try:
+        suite_map = _cached_location_backtest(
+            location_name=location_name,
+            lat=float(coords["lat"]),
+            lon=float(coords["lon"]),
+            region=coords.get("region"),
+            rain_threshold_mm=config.RAIN_DAY_THRESHOLD_MM,
+            moon_window_days=config.MOON_PHASE_WINDOW_DAYS,
+            holdout_years=config.HOLDOUT_YEARS,
+        )
+        res = suite_map.get(indicator["id"])
+        if res is not None:
+            return res
+    except Exception:
+        # Fallback to any cached DB row for this indicator + location
+        for row in all_backtests:
+            if row["indicator_id"] == indicator["id"] and row["location"] == location_name:
+                cached_row = dict(row)
+                cached_row["is_cached"] = True
+                return cached_row
+
+    return {
+        "indicator_id": indicator["id"],
+        "location": location_name,
+        "region": coords.get("region"),
+        "years_tested": "unavailable",
+        "n_years_possible": 0,
+        "n_condition_met": 0,
+        "n_hits": None,
+        "hit_rate": None,
+        "baseline_hit_rate": None,
+        "ci_low": None,
+        "ci_high": None,
+        "p_value": None,
+        "p_adjusted": None,
+        "rain_threshold_mm": config.RAIN_DAY_THRESHOLD_MM,
+        "window_used": "n/a",
+        "config_json": {"status": "not enough data", "weather_source": "Unavailable"},
+        "holdout_json": None,
+        "period_splits_json": [],
+        "data_provenance": "real",
+    }
+
+
+def _render_compare_tab(
+    indicators: list[dict[str, Any]],
+    remedies: list[dict[str, Any]],
+    all_backtests: list[dict[str, Any]],
+    provenance_view: str,
+) -> None:
+    st.subheader("Side-by-Side Compare")
+    st.caption(
+        "Compare two records using identical evidence cards. No combined score, ranking, or shared chart is shown."
+    )
+
+    mode = st.radio(
+        "Comparison mode",
+        options=["Same indicator, two locations", "Any two items"],
+        horizontal=True,
+        key="compare_mode",
+    )
+
+    ind_by_id = {i["id"]: i for i in indicators}
+    rem_by_id = {r["id"]: r for r in remedies}
+    ind_ids = list(ind_by_id.keys())
+    rem_ids = list(rem_by_id.keys())
+
+    col_left, col_right = st.columns(2)
+
+    if mode == "Same indicator, two locations":
+        default_ind_idx = ind_ids.index("IND_ADRA_NEXT3") if "IND_ADRA_NEXT3" in ind_ids else 0
+        shared_ind_id = st.selectbox(
+            "Indicator",
+            options=ind_ids,
+            index=default_ind_idx,
+            format_func=lambda x: f"{x} — {ind_by_id[x]['name']}",
+            key="compare_shared_ind",
+        )
+        with col_left:
+            loc_left = st.selectbox(
+                "Left location",
+                options=COMPARE_LOCATION_NAMES,
+                index=0,
+                key="compare_loc_left",
+            )
+        with col_right:
+            loc_right = st.selectbox(
+                "Right location",
+                options=COMPARE_LOCATION_NAMES,
+                index=2,  # Raichur
+                key="compare_loc_right",
+            )
+
+        ind = ind_by_id[shared_ind_id]
+        left_region = config.DEFAULT_LOCATIONS[loc_left].get("region")
+        right_region = config.DEFAULT_LOCATIONS[loc_right].get("region")
+        if left_region != right_region:
+            st.info("Different regions or sources. Do not merge.")
+
+        with col_left:
+            bt_left = _resolve_compare_backtest(ind, loc_left, provenance_view, all_backtests)
+            render_indicator_card(ind, bt_left, key_prefix="cmp_l_")
+        with col_right:
+            bt_right = _resolve_compare_backtest(ind, loc_right, provenance_view, all_backtests)
+            render_indicator_card(ind, bt_right, key_prefix="cmp_r_")
+        return
+
+    # Mode: Any two items
+    with col_left:
+        type_left = st.selectbox("Left item type", ["indicator", "remedy"], key="cmp_type_l")
+        if type_left == "indicator":
+            id_left = st.selectbox(
+                "Left item",
+                options=ind_ids,
+                index=ind_ids.index("IND_ADRA_NEXT3") if "IND_ADRA_NEXT3" in ind_ids else 0,
+                format_func=lambda x: f"{x} — {ind_by_id[x]['name']}",
+                key="cmp_item_l_ind",
+            )
+            loc_left = st.selectbox(
+                "Left location",
+                options=COMPARE_LOCATION_NAMES,
+                index=0,
+                key="cmp_any_loc_l",
+            )
+            item_left = ind_by_id[id_left]
+            left_region = config.DEFAULT_LOCATIONS[loc_left].get("region") or item_left.get("region")
+        else:
+            id_left = st.selectbox(
+                "Left item",
+                options=rem_ids,
+                format_func=lambda x: f"{x} — {rem_by_id[x]['name']}",
+                key="cmp_item_l_rem",
+            )
+            loc_left = None
+            item_left = rem_by_id[id_left]
+            left_region = item_left.get("region")
+
+    with col_right:
+        type_right = st.selectbox("Right item type", ["indicator", "remedy"], key="cmp_type_r")
+        if type_right == "indicator":
+            id_right = st.selectbox(
+                "Right item",
+                options=ind_ids,
+                index=ind_ids.index("IND_UTTARA_RAIN_RELIABLE")
+                if "IND_UTTARA_RAIN_RELIABLE" in ind_ids
+                else 0,
+                format_func=lambda x: f"{x} — {ind_by_id[x]['name']}",
+                key="cmp_item_r_ind",
+            )
+            loc_right = st.selectbox(
+                "Right location",
+                options=COMPARE_LOCATION_NAMES,
+                index=4,  # Sirsi
+                key="cmp_any_loc_r",
+            )
+            item_right = ind_by_id[id_right]
+            right_region = config.DEFAULT_LOCATIONS[loc_right].get("region") or item_right.get("region")
+        else:
+            id_right = st.selectbox(
+                "Right item",
+                options=rem_ids,
+                format_func=lambda x: f"{x} — {rem_by_id[x]['name']}",
+                key="cmp_item_r_rem",
+            )
+            loc_right = None
+            item_right = rem_by_id[id_right]
+            right_region = item_right.get("region")
+
+    if left_region != right_region or item_left.get("source_type") != item_right.get("source_type"):
+        st.info("Different regions or sources. Do not merge.")
+
+    with col_left:
+        if type_left == "indicator":
+            bt_left = _resolve_compare_backtest(item_left, loc_left, provenance_view, all_backtests)
+            render_indicator_card(item_left, bt_left, key_prefix="cmp_any_l_")
+        else:
+            render_remedy_card(item_left, key_prefix="cmp_any_l_")
+
+    with col_right:
+        if type_right == "indicator":
+            bt_right = _resolve_compare_backtest(item_right, loc_right, provenance_view, all_backtests)
+            render_indicator_card(item_right, bt_right, key_prefix="cmp_any_r_")
+        else:
+            render_remedy_card(item_right, key_prefix="cmp_any_r_")
 
 
 def main() -> None:
@@ -112,9 +360,14 @@ def main() -> None:
             help="Real (historical Open-Meteo data) and illustrative numbers are never mixed.",
         )
 
-    tab_ind, tab_rem, tab_bio, tab_nak = st.tabs(
+    indicators = fetch_indicators()
+    remedies = fetch_remedies()
+    all_backtests = fetch_backtest_results()
+
+    tab_ind, tab_compare, tab_rem, tab_bio, tab_nak = st.tabs(
         [
             "Weather & Astronomical Indicators",
+            "Compare",
             "Folk Remedies",
             "Biotic Indicator Counts",
             "Nakshatra Dates Table",
@@ -122,8 +375,6 @@ def main() -> None:
     )
 
     with tab_ind:
-        indicators = fetch_indicators()
-        all_backtests = fetch_backtest_results()
         latest_bt = _latest_by_indicator(all_backtests, selected_loc, provenance_view)
 
         fcol1, fcol2 = st.columns(2)
@@ -141,12 +392,14 @@ def main() -> None:
                 continue
             render_indicator_card(ind, latest_bt.get(ind["id"]))
 
+    with tab_compare:
+        _render_compare_tab(indicators, remedies, all_backtests, provenance_view)
+
     with tab_rem:
         st.info(
             "Folk remedies are catalogued for evidence and safety awareness only. "
             "Dosing, preparation, and application instructions are intentionally omitted."
         )
-        remedies = fetch_remedies()
         for rem in remedies:
             render_remedy_card(rem)
 

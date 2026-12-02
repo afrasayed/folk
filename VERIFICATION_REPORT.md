@@ -305,3 +305,55 @@ print(json.dumps(by_id["IND_ROHINI_72"], indent=2))
 3. **Confirm or replace the three unverified citations** (`Deccan Herald` 6 Aug 2026 Malnad article, `J Ethnic Foods` 2022 coconut-headache paper, and `Akshaya Kalpa` ragi article) with verified primary URLs/dates, or explicitly flag them in UI as unverified citation metadata.
 4. **Transcribe the missing approximate dates into `data/seed_nakshatra_dates.json`** directly from Kanani Appendix 1 (`Rohini`, `Punarvasu`, `Pushya`, `Ashlesha`) and The Better India (`Magha`), plus Kanani's 1996–2003 *Cassia fistula* table in `IND_AMALTAS_45`.
 5. **Run a headless/live Streamlit smoke check** (e.g., via browser subagent) to verify interactive Evidence Card rendering end-to-end.
+
+
+---
+
+## STEP 5 — Karnataka 6-Site Backtest Results (`save_to_db=False` for 5 sites; Belagavi cached)
+
+Pre-registered parameters: `RAIN_DAY_THRESHOLD_MM = 2.5`, `MOON_PHASE_WINDOW_DAYS = 1`, `HOLDOUT_YEARS = 10`, `PERMUTATION_RESAMPLES = 2000`, `RANDOM_SEED = 42`, `data_provenance = "real"` (Open-Meteo Historical Weather Archive API).
+
+| Location | Indicator | Years Tested | n_possible | Hits / Cond Met | Hit Rate | Baseline (Null) | Wilson 95% CI | p_value | p_adjusted | Holdout | 1951-1980 | 1981-present |
+|---|---|---|---:|---:|---:|---:|---|---:|---:|---|---|---|
+| Belagavi, North Interior Karnataka | `IND_ADRA_NEXT3` | 1940-2016 | 77 | 77/77 | 100.0% | 100.0% | 95.2%–100.0% | n/a | n/a | 10/10 (100.0%) | 30/30 (100.0%) | 46/46 (100.0%) |
+| Belagavi, North Interior Karnataka | `IND_AMAVASYA_RAIN` | 1940-2016 | 77 | 376/953 | 39.5% | 39.6% | 36.4%–42.6% | 0.5632 | 0.9387 | 43/122 (35.2%) | 150/371 (40.4%) | 211/568 (37.1%) |
+| Belagavi, North Interior Karnataka | `IND_ASHADH_2_5` | 1940-2016 | 66 | 25/52 | 48.1% | 50.0% | 35.1%–61.3% | 0.8231 | 1.0000 | 1/8 (12.5%) | 15/25 (60.0%) | 9/28 (32.1%) |
+| Belagavi, North Interior Karnataka | `IND_PUNARVASU_PUSHYA` | 1940-2016 | 77 | 77/77 | 100.0% | 100.0% | 95.2%–100.0% | n/a | n/a | 10/10 (100.0%) | 30/30 (100.0%) | 46/46 (100.0%) |
+| Belagavi, North Interior Karnataka | `IND_PURNIMA_RAIN` | 1940-2016 | 77 | 383/952 | 40.2% | 39.6% | 37.2%–43.4% | 0.2649 | 0.6622 | 49/123 (39.8%) | 154/371 (41.5%) | 213/568 (37.5%) |
+| Belagavi, North Interior Karnataka | `IND_ROHINI_72` | 1940-2016 | 77 | 0/47 | 0.0% | 0.0% | 0.0%–7.6% | 1.0000 | 1.0000 | not enough data (n=4) | 0/17 (0.0%) | 0/26 (0.0%) |
+| Belagavi, North Interior Karnataka | `IND_UTTARA_RAIN_RELIABLE` | 1940-2016 | 77 | 71/77 | 92.2% | 61.5% | 84.0%–96.4% | 0.0005 | 0.0025 | 10/10 (100.0%) | 30/30 (100.0%) | 41/46 (89.1%) |
+| Dharwad, North Interior Karnataka | `IND_ADRA_NEXT3` | 1940-2016 | 77 | 75/77 | 97.4% | 97.4% | 91.0%–99.3% | n/a | n/a | 10/10 (100.0%) | 29/30 (96.7%) | 45/46 (97.8%) |
+| Dharwad, North Interior Karnataka | `IND_AMAVASYA_RAIN` | 1940-2016 | 77 | 291/953 | 30.5% | 30.5% | 27.7%–33.5% | 0.5122 | 0.8737 | 39/122 (32.0%) | 121/371 (32.6%) | 163/568 (28.7%) |
+| Dharwad, North Interior Karnataka | `IND_ASHADH_2_5` | 1940-2016 | 65 | 12/31 | 38.7% | 49.1% | 23.7%–56.2% | 0.9685 | 1.0000 | 3/7 (42.9%) | 9/16 (56.2%) | 5/16 (31.2%) |
+| Dharwad, North Interior Karnataka | `IND_PUNARVASU_PUSHYA` | 1940-2016 | 77 | 75/77 | 97.4% | 97.4% | 91.0%–99.3% | n/a | n/a | 10/10 (100.0%) | 29/30 (96.7%) | 45/46 (97.8%) |
+| Dharwad, North Interior Karnataka | `IND_PURNIMA_RAIN` | 1940-2016 | 77 | 291/952 | 30.6% | 30.6% | 27.7%–33.6% | 0.5242 | 0.8737 | 41/123 (33.3%) | 117/371 (31.5%) | 163/568 (28.7%) |
+| Dharwad, North Interior Karnataka | `IND_ROHINI_72` | 1940-2016 | 77 | 0/37 | 0.0% | 0.0% | 0.0%–9.4% | 1.0000 | 1.0000 | not enough data (n=3) | 0/15 (0.0%) | 0/17 (0.0%) |
+| Dharwad, North Interior Karnataka | `IND_UTTARA_RAIN_RELIABLE` | 1940-2016 | 77 | 71/77 | 92.2% | 57.2% | 84.0%–96.4% | 0.0005 | 0.0025 | 10/10 (100.0%) | 27/30 (90.0%) | 44/46 (95.7%) |
+| Raichur, North Interior Karnataka | `IND_ADRA_NEXT3` | 1940-2016 | 77 | 66/75 | 88.0% | 88.3% | 78.7%–93.6% | 1.0000 | 1.0000 | 9/10 (90.0%) | 27/30 (90.0%) | 37/44 (84.1%) |
+| Raichur, North Interior Karnataka | `IND_AMAVASYA_RAIN` | 1940-2016 | 77 | 253/953 | 26.5% | 26.6% | 23.8%–29.4% | 0.5312 | 0.9297 | 33/122 (27.0%) | 101/371 (27.2%) | 145/568 (25.5%) |
+| Raichur, North Interior Karnataka | `IND_ASHADH_2_5` | 1940-2016 | 65 | 11/19 | 57.9% | 49.1% | 36.3%–76.9% | 0.2509 | 0.8617 | not enough data (n=3) | 4/7 (57.1%) | 8/11 (72.7%) |
+| Raichur, North Interior Karnataka | `IND_PUNARVASU_PUSHYA` | 1940-2016 | 77 | 73/75 | 97.3% | 97.4% | 90.8%–99.3% | 1.0000 | 1.0000 | 9/10 (90.0%) | 29/30 (96.7%) | 42/44 (95.5%) |
+| Raichur, North Interior Karnataka | `IND_PURNIMA_RAIN` | 1940-2016 | 77 | 258/952 | 27.1% | 26.7% | 24.4%–30.0% | 0.3693 | 0.8617 | 39/123 (31.7%) | 96/371 (25.9%) | 154/568 (27.1%) |
+| Raichur, North Interior Karnataka | `IND_ROHINI_72` | 1940-2016 | 77 | 0/31 | 0.0% | 0.0% | 0.0%–11.0% | 1.0000 | 1.0000 | not enough data (n=3) | 0/14 (0.0%) | 0/13 (0.0%) |
+| Raichur, North Interior Karnataka | `IND_UTTARA_RAIN_RELIABLE` | 1940-2016 | 77 | 70/77 | 90.9% | 55.6% | 82.4%–95.5% | 0.0005 | 0.0035 | 9/10 (90.0%) | 27/30 (90.0%) | 42/46 (91.3%) |
+| Tumakuru, South Interior Karnataka | `IND_ADRA_NEXT3` | 1940-2016 | 77 | 67/74 | 90.5% | 90.9% | 81.7%–95.3% | 1.0000 | 1.0000 | 9/10 (90.0%) | 28/30 (93.3%) | 38/44 (86.4%) |
+| Tumakuru, South Interior Karnataka | `IND_AMAVASYA_RAIN` | 1940-2016 | 77 | 326/953 | 34.2% | 35.0% | 31.3%–37.3% | 0.7641 | 1.0000 | 42/122 (34.4%) | 129/371 (34.8%) | 190/568 (33.5%) |
+| Tumakuru, South Interior Karnataka | `IND_ASHADH_2_5` | 1940-2016 | 65 | 14/24 | 58.3% | 49.2% | 38.8%–75.5% | 0.1899 | 0.6647 | not enough data (n=3) | 6/7 (85.7%) | 8/13 (61.5%) |
+| Tumakuru, South Interior Karnataka | `IND_PUNARVASU_PUSHYA` | 1940-2016 | 77 | 74/75 | 98.7% | 98.7% | 92.8%–99.8% | 1.0000 | 1.0000 | 10/10 (100.0%) | 30/30 (100.0%) | 43/44 (97.7%) |
+| Tumakuru, South Interior Karnataka | `IND_PURNIMA_RAIN` | 1940-2016 | 77 | 328/952 | 34.5% | 35.0% | 31.5%–37.5% | 0.6867 | 1.0000 | 44/123 (35.8%) | 122/371 (32.9%) | 193/568 (34.0%) |
+| Tumakuru, South Interior Karnataka | `IND_ROHINI_72` | 1940-2016 | 77 | 0/47 | 0.0% | 0.0% | 0.0%–7.6% | 1.0000 | 1.0000 | not enough data (n=4) | 0/15 (0.0%) | 0/27 (0.0%) |
+| Tumakuru, South Interior Karnataka | `IND_UTTARA_RAIN_RELIABLE` | 1940-2016 | 77 | 75/77 | 97.4% | 67.1% | 91.0%–99.3% | 0.0005 | 0.0035 | 10/10 (100.0%) | 30/30 (100.0%) | 44/46 (95.7%) |
+| Sirsi (Uttara Kannada), Malnad | `IND_ADRA_NEXT3` | 1940-2016 | 77 | 77/77 | 100.0% | 100.0% | 95.2%–100.0% | n/a | n/a | 10/10 (100.0%) | 30/30 (100.0%) | 46/46 (100.0%) |
+| Sirsi (Uttara Kannada), Malnad | `IND_AMAVASYA_RAIN` | 1940-2016 | 77 | 416/953 | 43.7% | 44.4% | 40.5%–46.8% | 0.7961 | 1.0000 | 50/122 (41.0%) | 166/371 (44.7%) | 238/568 (41.9%) |
+| Sirsi (Uttara Kannada), Malnad | `IND_ASHADH_2_5` | 1940-2016 | 66 | 31/63 | 49.2% | 50.0% | 37.3%–61.2% | 0.8771 | 1.0000 | 1/9 (11.1%) | 16/25 (64.0%) | 12/38 (31.6%) |
+| Sirsi (Uttara Kannada), Malnad | `IND_PUNARVASU_PUSHYA` | 1940-2016 | 77 | 77/77 | 100.0% | 100.0% | 95.2%–100.0% | n/a | n/a | 10/10 (100.0%) | 30/30 (100.0%) | 46/46 (100.0%) |
+| Sirsi (Uttara Kannada), Malnad | `IND_PURNIMA_RAIN` | 1940-2016 | 77 | 432/952 | 45.4% | 44.4% | 42.2%–48.6% | 0.1639 | 0.4098 | 55/123 (44.7%) | 170/371 (45.8%) | 244/568 (43.0%) |
+| Sirsi (Uttara Kannada), Malnad | `IND_ROHINI_72` | 1940-2016 | 77 | 0/54 | 0.0% | 0.0% | 0.0%–6.6% | 1.0000 | 1.0000 | not enough data (n=4) | 0/21 (0.0%) | 0/26 (0.0%) |
+| Sirsi (Uttara Kannada), Malnad | `IND_UTTARA_RAIN_RELIABLE` | 1940-2016 | 77 | 75/77 | 97.4% | 64.1% | 91.0%–99.3% | 0.0005 | 0.0025 | 10/10 (100.0%) | 30/30 (100.0%) | 44/46 (95.7%) |
+| Shivamogga, Malnad | `IND_ADRA_NEXT3` | 1940-2016 | 77 | 77/77 | 100.0% | 100.0% | 95.2%–100.0% | n/a | n/a | 10/10 (100.0%) | 30/30 (100.0%) | 46/46 (100.0%) |
+| Shivamogga, Malnad | `IND_AMAVASYA_RAIN` | 1940-2016 | 77 | 345/953 | 36.2% | 35.7% | 33.2%–39.3% | 0.3468 | 0.5780 | 46/122 (37.7%) | 143/371 (38.5%) | 198/568 (34.9%) |
+| Shivamogga, Malnad | `IND_ASHADH_2_5` | 1940-2016 | 65 | 17/40 | 42.5% | 49.1% | 28.5%–57.8% | 0.9445 | 1.0000 | 2/6 (33.3%) | 13/19 (68.4%) | 4/20 (20.0%) |
+| Shivamogga, Malnad | `IND_PUNARVASU_PUSHYA` | 1940-2016 | 77 | 77/77 | 100.0% | 100.0% | 95.2%–100.0% | n/a | n/a | 10/10 (100.0%) | 30/30 (100.0%) | 46/46 (100.0%) |
+| Shivamogga, Malnad | `IND_PURNIMA_RAIN` | 1940-2016 | 77 | 346/952 | 36.3% | 35.7% | 33.3%–39.4% | 0.2869 | 0.5780 | 51/123 (41.5%) | 129/371 (34.8%) | 206/568 (36.3%) |
+| Shivamogga, Malnad | `IND_ROHINI_72` | 1940-2016 | 77 | 0/46 | 0.0% | 0.0% | 0.0%–7.7% | 1.0000 | 1.0000 | 0/7 (0.0%) | 0/17 (0.0%) | 0/28 (0.0%) |
+| Shivamogga, Malnad | `IND_UTTARA_RAIN_RELIABLE` | 1940-2016 | 77 | 74/77 | 96.1% | 62.4% | 89.2%–98.7% | 0.0005 | 0.0025 | 10/10 (100.0%) | 30/30 (100.0%) | 43/46 (93.5%) |

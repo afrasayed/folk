@@ -116,21 +116,26 @@ def _permutation_pvalue_binary(
     consequent: np.ndarray,
     n_resamples: int,
     seed: int,
-) -> float | None:
-    """One-sided permutation p-value for P(consequent=1 | antecedent=1) > overall rate."""
+) -> tuple[float | None, float | None]:
+    """One-sided permutation p-value and null mean hit rate for P(consequent=1 | antecedent=1)."""
     n_cond = int(antecedent.sum())
     n_total = len(antecedent)
     if n_cond == 0 or n_cond == n_total:
-        return None
+        null_mean = float(consequent.mean()) if n_total > 0 else None
+        return None, null_mean
 
     obs_rate = float(consequent[antecedent].mean())
     rng = np.random.default_rng(seed)
     ge_count = 0
-    for _ in range(n_resamples):
+    perm_rates = np.empty(n_resamples, dtype=float)
+    for i in range(n_resamples):
         perm_c = rng.permutation(consequent)
-        if float(perm_c[antecedent].mean()) >= obs_rate - 1e-12:
+        pr = float(perm_c[antecedent].mean())
+        perm_rates[i] = pr
+        if pr >= obs_rate - 1e-12:
             ge_count += 1
-    return float((ge_count + 1) / (n_resamples + 1))
+    p_val = float((ge_count + 1) / (n_resamples + 1))
+    return p_val, float(perm_rates.mean())
 
 
 def _evaluate_nakshatra_sequence(
@@ -376,15 +381,18 @@ def _evaluate_moon_phase_rain(
     ]
     rng = np.random.default_rng(seed)
     ge_count = 0
+    perm_rates = np.empty(n_resamples, dtype=float)
     shifted_rain = np.empty_like(rain_arr)
-    for _ in range(n_resamples):
+    for i in range(n_resamples):
         for idx in year_slices:
             shift = int(rng.integers(0, len(idx)))
             shifted_rain[idx] = np.roll(rain_arr[idx], shift)
         perm_hits = int(
             (np.bincount(valid_event_ids, weights=shifted_rain[in_event_mask], minlength=n_events) > 0).sum()
         )
-        if (perm_hits / n_events) >= obs_rate - 1e-12:
+        pr = perm_hits / n_events
+        perm_rates[i] = pr
+        if pr >= obs_rate - 1e-12:
             ge_count += 1
     p_val = float((ge_count + 1) / (n_resamples + 1))
 
@@ -392,12 +400,15 @@ def _evaluate_moon_phase_rain(
         "n_condition_met": int(n_events),
         "n_hits": int(obs_hits),
         "hit_rate": float(obs_rate),
+        "baseline_hit_rate": float(perm_rates.mean()),
+        "n_years_possible": int(len(years)),
         "ci_low": float(ci_low),
         "ci_high": float(ci_high),
         "p_value": p_val,
         "status": "ok",
         "extra": {
             "evaluated_cycles": int(n_events),
+            "evaluated_years": int(len(years)),
             "daily_rain_rate_in_window": float(rain_arr[in_window].mean()),
             "daily_rain_rate_outside_window": float(rain_arr[~in_window].mean()),
         },
@@ -413,11 +424,14 @@ def _summarize_binary_test(
 ) -> dict[str, Any]:
     """Compute Wilson 95% CI and permutation p-value; enforce n_condition_met >= 5."""
     n_cond = int(ant_vec.sum())
+    n_possible = int(extra.get("evaluated_years", len(ant_vec)))
     if n_cond < config.BASELINE_COMPARISON_YEARS_MIN:
         return {
             "n_condition_met": n_cond,
             "n_hits": None,
             "hit_rate": None,
+            "baseline_hit_rate": float(cons_vec.mean()) if len(cons_vec) > 0 else None,
+            "n_years_possible": n_possible,
             "ci_low": None,
             "ci_high": None,
             "p_value": None,
@@ -430,12 +444,16 @@ def _summarize_binary_test(
     ci_low, ci_high = proportion_confint(
         n_hits, n_cond, alpha=1.0 - config.CONFIDENCE_LEVEL, method="wilson"
     )
-    p_val = _permutation_pvalue_binary(ant_vec, cons_vec, n_resamples=n_resamples, seed=seed)
+    p_val, null_hit_rate = _permutation_pvalue_binary(
+        ant_vec, cons_vec, n_resamples=n_resamples, seed=seed
+    )
 
     return {
         "n_condition_met": n_cond,
         "n_hits": n_hits,
         "hit_rate": float(hit_rate),
+        "baseline_hit_rate": null_hit_rate,
+        "n_years_possible": n_possible,
         "ci_low": float(ci_low),
         "ci_high": float(ci_high),
         "p_value": p_val,
@@ -510,14 +528,17 @@ def _evaluate_nakshatra_occurrence(
 
     rng = np.random.default_rng(seed)
     ge_count = 0
-    for _ in range(n_resamples):
+    perm_rates = np.empty(n_resamples, dtype=float)
+    for i in range(n_resamples):
         perm_hits = 0
         for y_idx, t_mask in zip(year_slices, target_masks_per_year):
             shift = int(rng.integers(0, len(y_idx)))
             shifted = np.roll(rain_arr[y_idx], shift)
             if int(shifted[t_mask].sum()) >= min_days:
                 perm_hits += 1
-        if (perm_hits / n_eval) >= obs_rate - 1e-12:
+        pr = perm_hits / n_eval
+        perm_rates[i] = pr
+        if pr >= obs_rate - 1e-12:
             ge_count += 1
     p_val = float((ge_count + 1) / (n_resamples + 1))
 
@@ -525,6 +546,8 @@ def _evaluate_nakshatra_occurrence(
         "n_condition_met": int(n_eval),
         "n_hits": int(obs_hits),
         "hit_rate": float(obs_rate),
+        "baseline_hit_rate": float(perm_rates.mean()),
+        "n_years_possible": int(n_eval),
         "ci_low": float(ci_low),
         "ci_high": float(ci_high),
         "p_value": p_val,
@@ -737,8 +760,27 @@ def run_backtest_suite(
             reference_median_mm=ref_median,
         )
 
+        rule = ind["rule_json"]
+        rtype = rule.get("type")
+        if rtype == "nakshatra_sequence":
+            window_used = f"{rule['antecedent']['nakshatra']} -> {', '.join(rule['consequent']['nakshatras'])}"
+        elif rtype == "nakshatra_dry_spell":
+            window_used = (
+                f"first {rule['antecedent'].get('start_days', 3)}d of {rule['antecedent']['nakshatra']} "
+                f"-> {rule['consequent'].get('dry_days_following', config.DRY_SPELL_MIN_DAYS)}d dry"
+            )
+        elif rtype == "lunar_tithi_fortnight":
+            window_used = "Ashadh Shukla 2 & 5 -> Ashadh Krishna + Shravan Shukla"
+        elif rtype == "moon_phase_rain":
+            window_used = f"+/- {moon_window_days}d around {rule['phase']}"
+        elif rtype == "nakshatra_occurrence":
+            window_used = f"{rule['nakshatra']} nakshatra"
+        else:
+            window_used = str(rtype)
+
         config_logged = {
             "rain_threshold_mm": rain_threshold_mm,
+            "window_used": window_used,
             "moon_window_days": moon_window_days,
             "dry_spell_days": config.DRY_SPELL_MIN_DAYS,
             "holdout_years": holdout_years,
@@ -748,6 +790,8 @@ def run_backtest_suite(
             "confidence_level": config.CONFIDENCE_LEVEL,
             "fdr_alpha": config.FDR_ALPHA,
             "status": disc["status"],
+            "baseline_hit_rate": disc.get("baseline_hit_rate"),
+            "n_years_possible": disc.get("n_years_possible"),
             "weather_source": weather_meta.get("source_name"),
             "extra": disc["extra"],
         }
@@ -763,15 +807,18 @@ def run_backtest_suite(
                 "lat": float(lat),
                 "lon": float(lon),
                 "years_tested": years_label,
+                "n_years_possible": disc.get("n_years_possible"),
                 "n_condition_met": disc["n_condition_met"],
                 "n_hits": disc["n_hits"],
                 "hit_rate": disc["hit_rate"],
+                "baseline_hit_rate": disc.get("baseline_hit_rate"),
                 "ci_low": disc["ci_low"],
                 "ci_high": disc["ci_high"],
                 "p_value": disc["p_value"],
                 "p_adjusted": None,
                 "method": f"wilson_95 + permutation_{n_resamples} + fdr_bh",
                 "rain_threshold_mm": float(rain_threshold_mm),
+                "window_used": window_used,
                 "config_json": config_logged,
                 "holdout_json": hold,
                 "period_splits_json": splits,
@@ -844,6 +891,12 @@ if __name__ == "__main__":
     rows = run_backtest_suite()
     for r in rows:
         status = r["config_json"]["status"]
+        base_s = (
+            f"{r['baseline_hit_rate']:.1%}" if r.get("baseline_hit_rate") is not None else "n/a"
+        )
+        n_poss = r.get("n_years_possible")
+        thresh = r.get("rain_threshold_mm")
+        win = r.get("window_used")
         splits_txt = " | ".join(
             f"{s['period']}: {s['n_hits']}/{s['n_condition_met']} ({s['hit_rate']:.1%})"
             if s["status"] == "ok" and s["hit_rate"] is not None
@@ -853,7 +906,9 @@ if __name__ == "__main__":
         if status == "not enough data":
             print(
                 f"{r['indicator_id']} [{r['data_provenance']}]: "
-                f"not enough data (n_condition_met={r['n_condition_met']}) || {splits_txt}"
+                f"not enough data (n_condition_met={r['n_condition_met']}, "
+                f"n_years_possible={n_poss}, baseline={base_s}, "
+                f"threshold={thresh}mm, window={win}) || {splits_txt}"
             )
         else:
             p_adj_s = f"{r['p_adjusted']:.4f}" if r["p_adjusted"] is not None else "n/a"
@@ -867,6 +922,8 @@ if __name__ == "__main__":
             print(
                 f"{r['indicator_id']} [{r['data_provenance']}]: "
                 f"{r['n_hits']}/{r['n_condition_met']} ({r['hit_rate']:.1%}, "
+                f"baseline={base_s}, n_years_possible={n_poss}, "
                 f"95% CI {r['ci_low']:.1%}-{r['ci_high']:.1%}, "
-                f"p={p_s}, p_adj={p_adj_s}) | holdout={hold_txt} || {splits_txt}"
+                f"p={p_s}, p_adj={p_adj_s}, threshold={thresh}mm, window={win}) "
+                f"| holdout={hold_txt} || {splits_txt}"
             )

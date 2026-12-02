@@ -73,6 +73,7 @@ def test_indicator_and_remedy_card_formatting(tmp_path: Path) -> None:
     card_adra = format_indicator_card_data(indicators["IND_ADRA_NEXT3"], adra_bt)
     assert "45 of 50 years" in card_adra["measured_result"]
     assert "Wilson 95% CI" in card_adra["measured_result"]
+    assert card_adra["chance_notice"] == "Result not distinguishable from chance"
     assert "2016-2025" in card_adra["holdout_result"]
     assert len(card_adra["period_splits"]) == 1
     assert "1951-1980" in card_adra["period_splits"][0]

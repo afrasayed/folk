@@ -291,7 +291,7 @@ def moon_phase(d: date | datetime) -> dict[str, Any]:
 
 
 def compute_all_nakshatra_spans(year: int) -> dict[str, tuple[date, date]]:
-    """Compute (start_date, end_date) for solar nakshatras falling within `year`."""
+    """Compute (start_date, end_date) for solar nakshatras starting within `year`."""
     d = date(year, 1, 1)
     end_d = date(year, 12, 31)
     spans: dict[str, list[date]] = {}
@@ -302,14 +302,22 @@ def compute_all_nakshatra_spans(year: int) -> dict[str, tuple[date, date]]:
 
     result: dict[str, tuple[date, date]] = {}
     for nak, days in spans.items():
-        # Handle Revati/Ashwini wraparound if a nakshatra splits at Jan 1 / Dec 31
-        contiguous = [days[0]]
+        # Split into contiguous segments; if a nakshatra wraps year-end,
+        # the segment starting in December is the one that begins in `year`.
+        segments: list[list[date]] = [[days[0]]]
         for cur in days[1:]:
-            if (cur - contiguous[-1]).days == 1:
-                contiguous.append(cur)
+            if (cur - segments[-1][-1]).days == 1:
+                segments[-1].append(cur)
             else:
-                break
-        result[nak] = (contiguous[0], contiguous[-1])
+                segments.append([cur])
+        chosen = segments[-1] if len(segments) > 1 else segments[0]
+        seg_start, seg_end = chosen[0], chosen[-1]
+        if seg_end == end_d:
+            nxt = end_d + timedelta(days=1)
+            while sun_nakshatra(nxt)["nakshatra"] == nak:
+                seg_end = nxt
+                nxt += timedelta(days=1)
+        result[nak] = (seg_start, seg_end)
     return result
 
 
