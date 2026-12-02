@@ -1,0 +1,66 @@
+[
+  {
+    "id": "NAK_KANANI_MRIGASHIRA",
+    "nakshatra_name": "Mrigashira",
+    "source_name": "Kanani Appendix 1",
+    "approx_start_mmdd": "06-08",
+    "approx_end_mmdd": "06-21",
+    "notes": "Prompt reference: Mrigashira ~7-8 June."
+  },
+  {
+    "id": "NAK_KANANI_ADRA",
+    "nakshatra_name": "Adra",
+    "source_name": "Kanani Appendix 1",
+    "approx_start_mmdd": "06-22",
+    "approx_end_mmdd": "07-05",
+    "notes": "Prompt reference: Adra ~21-22 June."
+  },
+  {
+    "id": "NAK_KANANI_ROHINI",
+    "nakshatra_name": "Rohini",
+    "source_name": "Kanani Appendix 1",
+    "approx_start_mmdd": null,
+    "approx_end_mmdd": null,
+    "notes": "Exact Kanani Appendix 1 dates not transcribed; computed astronomical dates provided for reference."
+  },
+  {
+    "id": "NAK_KANANI_PUNARVASU",
+    "nakshatra_name": "Punarvasu",
+    "source_name": "Kanani Appendix 1",
+    "approx_start_mmdd": null,
+    "approx_end_mmdd": null,
+    "notes": "Exact Kanani Appendix 1 dates not transcribed; computed astronomical dates provided for reference."
+  },
+  {
+    "id": "NAK_KANANI_PUSHYA",
+    "nakshatra_name": "Pushya",
+    "source_name": "Kanani Appendix 1",
+    "approx_start_mmdd": null,
+    "approx_end_mmdd": null,
+    "notes": "Exact Kanani Appendix 1 dates not transcribed; computed astronomical dates provided for reference."
+  },
+  {
+    "id": "NAK_KANANI_ASHLESHA",
+    "nakshatra_name": "Ashlesha",
+    "source_name": "Kanani Appendix 1",
+    "approx_start_mmdd": null,
+    "approx_end_mmdd": null,
+    "notes": "Exact Kanani Appendix 1 dates not transcribed; computed astronomical dates provided for reference."
+  },
+  {
+    "id": "NAK_BETTER_INDIA_MAGHA",
+    "nakshatra_name": "Magha",
+    "source_name": "The Better India",
+    "approx_start_mmdd": null,
+    "approx_end_mmdd": null,
+    "notes": "Better India Magha date window not transcribed from source; computed astronomical dates shown for comparison."
+  },
+  {
+    "id": "NAK_BETTER_INDIA_UTTARA",
+    "nakshatra_name": "Uttara Phalguni",
+    "source_name": "The Better India",
+    "approx_start_mmdd": "09-13",
+    "approx_end_mmdd": "09-26",
+    "notes": "Prompt reference: Uttara rain (~13-26 Sep)."
+  }
+]
