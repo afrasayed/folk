@@ -1,9 +1,9 @@
 /**
- * FolkSense mark — the "leaf-eye": a leaf (the field) whose centre is an eye
- * (observation). The midrib breaks around the terracotta pupil/seed.
+ * FolkSense mark: a lime leaf (the field) whose vein rises like a trend line
+ * ending in a point (the evidence). The same drawing is public/favicon.svg.
  *
- * tone="solid"  forest tile, for light backgrounds
- * tone="glass"  frosted tile, for the dark sidebar / hero
+ * tone="solid"  dark tile, for any background
+ * tone="glass"  leaf only, for places that already sit on a dark tile
  */
 export function LogoMark({
   size = 40,
@@ -15,16 +15,18 @@ export function LogoMark({
   const glass = tone === "glass";
   return (
     <span className={`brand-mark ${glass ? "brand-mark-glass" : ""}`} style={{ width: size, height: size }}>
-      <svg viewBox="0 0 64 64" width="100%" height="100%" aria-hidden="true">
-        {!glass && <rect width="64" height="64" rx="16" fill="#244B3B" />}
-        <path d="M15 49C15 29.5 29.5 15 49 15C49 34.5 34.5 49 15 49Z" fill="#E3E9DD" />
+      <svg viewBox="0 0 32 32" width="100%" height="100%" aria-hidden="true">
+        {!glass && <rect width="32" height="32" rx="8.65" fill="#0F1D13" />}
+        <path d="M7.5 24.5C7.5 14.2 14.2 7.5 24.5 7.5C24.5 17.8 17.8 24.5 7.5 24.5Z" fill="#D4F25A" />
         <path
-          d="M15 49L26.4 37.6M37.6 26.4L44 20"
-          stroke="#244B3B"
-          strokeWidth="2.4"
+          d="M8.6 23.4L13.2 18.8L15.6 20L20.6 13.2"
+          stroke="#0F1D13"
+          strokeWidth="1.9"
+          fill="none"
           strokeLinecap="round"
+          strokeLinejoin="round"
         />
-        <circle cx="32" cy="32" r="6" fill="#B87555" />
+        <circle cx="20.6" cy="13.2" r="1.55" fill="#0F1D13" />
       </svg>
     </span>
   );

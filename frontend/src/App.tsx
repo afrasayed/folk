@@ -16,6 +16,7 @@ import Observations from "./pages/Observations";
 import Onboarding from "./pages/Onboarding";
 import Profile from "./pages/Profile";
 import RecordObservation from "./pages/RecordObservation";
+import Remedies from "./pages/Remedies";
 import Reliability from "./pages/Reliability";
 
 const STORAGE_KEY = "folksense.activeFarmer";
@@ -245,6 +246,8 @@ export default function App() {
           <Route path="crops/new" element={<AddCrop />} />
           <Route path="crops/:cropId" element={<CropDetail />} />
           <Route path="observe" element={<RecordObservation />} />
+          <Route path="remedies" element={<Remedies />} />
+          <Route path="beliefs" element={<Navigate to="/remedies" replace />} />
           <Route path="observations" element={<Observations />} />
           <Route path="reliability" element={<Reliability />} />
           <Route path="alerts" element={<Alerts />} />

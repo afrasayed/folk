@@ -198,6 +198,27 @@ export const api = {
 
   pests: () => get("/pests"),
   createPest: (body: any) => post("/pests", body),
+
+  // Belief check (FolkLens)
+  folklensOverview: () => get("/folklens/overview"),
+  folklensBeliefs: (q = "") => get(`/folklens/beliefs?q=${encodeURIComponent(q)}`),
+  folklensEvidence: (indicatorId: string, location: string) =>
+    get(
+      `/folklens/beliefs/${encodeURIComponent(indicatorId)}/evidence?location=${encodeURIComponent(
+        location,
+      )}`,
+    ),
+  folklensRemedies: () => get("/folklens/remedies"),
+  folklensRemedy: (id: string) => get(`/folklens/remedies/${encodeURIComponent(id)}`),
+  folklensProblems: () => get("/folklens/remedies/problems"),
+  folklensRemedySearch: (params: { q?: string; problem?: string; region?: string }) => {
+    const q = new URLSearchParams();
+    if (params.q) q.set("q", params.q);
+    if (params.problem) q.set("problem", params.problem);
+    q.set("region", params.region || "All");
+    return get(`/folklens/remedies/search?${q.toString()}`);
+  },
+  folklensReference: () => get("/folklens/reference"),
 };
 
 export default api;

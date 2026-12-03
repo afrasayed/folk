@@ -19,6 +19,7 @@ from __future__ import annotations
 import json
 import logging
 import re
+import unicodedata
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
@@ -38,11 +39,33 @@ def _is_ascii(text: str) -> bool:
     return all(ord(ch) < 128 for ch in text)
 
 
+# Browser speech-to-text spells the same Hindi/Marathi word in several ways:
+# nukta letters precomposed or not (ड़ / ड़), chandrabindu or anusvara or no
+# nasal mark at all (चींटियाँ / चींटियां / चीटियां), and stray zero-width
+# joiners. Text and keywords are folded to one form before matching.
+_DEVANAGARI_DROP = {"़", "ँ", "ं", "‌", "‍"}
+
+# Very short keywords that are also the start of unrelated common words
+# (बिल -> बिलकुल "absolutely", दव -> दवा "medicine") must match a whole word.
+_WHOLE_WORD_ONLY = {"बिल", "दव"}
+
+_INDIC_LETTER = "ऀ-ॿಀ-೿"
+
+
+def normalise_indic(text: str) -> str:
+    decomposed = unicodedata.normalize("NFD", text or "")
+    return "".join(ch for ch in decomposed if ch not in _DEVANAGARI_DROP)
+
+
 def _pattern_hit(pattern: str, text: str) -> bool:
     p = pattern.lower()
     if _is_ascii(p):
         return re.search(rf"(?<![a-z]){re.escape(p)}(?![a-z])", text) is not None
-    return p in text
+    # Indian-language keywords match at the start of a word, so inflected
+    # forms (ಕಪ್ಪೆಗಳು, मेंढकों, मुंग्यांनी) still count.
+    folded_p, folded_t = normalise_indic(p), normalise_indic(text)
+    tail = rf"(?![{_INDIC_LETTER}])" if p in _WHOLE_WORD_ONLY else ""
+    return re.search(rf"(?<![{_INDIC_LETTER}]){re.escape(folded_p)}{tail}", folded_t) is not None
 
 
 def _score_indicator(indicator: dict, text: str) -> tuple[int, list[str]]:

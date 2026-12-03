@@ -15,7 +15,7 @@ from . import worker
 from .config import settings
 from .database import SessionLocal, init_db
 from .routers import auth as auth_router
-from .routers import crops, farmers, insights, observations
+from .routers import crops, farmers, folklens, insights, observations
 from .seed import bootstrap
 from .services import auth as auth_service
 
@@ -50,6 +50,14 @@ async def lifespan(app: FastAPI):
             logger.exception("bootstrap failed: %s", exc)
         finally:
             db.close()
+
+    # Belief check catalogue (separate SQLite file built from seed data).
+    try:
+        from .folklens import service as folklens_service
+
+        folklens_service.ensure_catalog()
+    except Exception as exc:  # noqa: BLE001 - the rest of the app must still start
+        logger.exception("FolkLens catalogue setup failed: %s", exc)
 
     if settings.worker_enabled:
         worker.start_scheduler()
@@ -122,6 +130,7 @@ app.include_router(farmers.router)
 app.include_router(crops.router)
 app.include_router(observations.router)
 app.include_router(insights.router)
+app.include_router(folklens.router)
 
 
 @app.exception_handler(ValueError)

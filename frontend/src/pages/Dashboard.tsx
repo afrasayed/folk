@@ -1,5 +1,7 @@
+import { useState } from "react";
 import { Link } from "react-router-dom";
 import CropCard from "../components/CropCard";
+import FieldScene from "../components/FieldScene";
 import TodayPanel from "../components/TodayPanel";
 import {
   Badge,
@@ -8,17 +10,19 @@ import {
   Empty,
   Provenance,
   Spinner,
-  Stat,
   useAsync,
+  useToast,
 } from "../components/ui";
 import api from "../lib/api";
 import { fmtDateShort, fmtDateTime, num, pct, sourceLabel } from "../lib/format";
 import { useI18n } from "../lib/i18n";
-import { seasonLabel, useStore } from "../lib/store";
+import { useStore } from "../lib/store";
 
 export default function Dashboard() {
-  const { farmer, season } = useStore();
+  const { farmer, reloadFarmers } = useStore();
   const { t } = useI18n();
+  const toast = useToast();
+  const [locating, setLocating] = useState(false);
 
   const crops = useAsync(() => api.crops(farmer.id, "active"), [farmer.id]);
   const alerts = useAsync(() => api.alerts(farmer.id), [farmer.id]);
@@ -39,60 +43,112 @@ export default function Dashboard() {
 
   const weather = forecast.data;
   const weatherDays = (weather?.daily ?? []).slice(0, 5);
+  const place = farmer.village || farmer.district;
+
+  /* Save the phone's position to the farmer profile so the forecast (and the
+     alerts built from it) use the real field location instead of the
+     district centre. */
+  const saveMyLocation = () => {
+    if (!("geolocation" in navigator)) {
+      toast("This browser has no location support.", "error");
+      return;
+    }
+    if (!window.isSecureContext) {
+      toast("Location only works over HTTPS or on localhost.", "error");
+      return;
+    }
+    setLocating(true);
+    navigator.geolocation.getCurrentPosition(
+      async (pos) => {
+        try {
+          await api.updateFarmer(farmer.id, {
+            latitude: Number(pos.coords.latitude.toFixed(6)),
+            longitude: Number(pos.coords.longitude.toFixed(6)),
+          });
+          await reloadFarmers();
+          await forecast.reload();
+          toast("Location saved to your profile — forecast updated");
+        } catch (err: any) {
+          toast(err?.detail || "Could not save the location", "error");
+        } finally {
+          setLocating(false);
+        }
+      },
+      (err) => {
+        setLocating(false);
+        const message =
+          err.code === 1
+            ? "Location permission was blocked. Allow it in the browser and retry."
+            : err.code === 2
+              ? "The device could not get a position fix. Go outdoors and retry."
+              : "Getting the location timed out. Retry.";
+        toast(message, "error");
+      },
+      { enableHighAccuracy: true, timeout: 15000, maximumAge: 60000 },
+    );
+  };
 
   return (
     <div className="stack" style={{ gap: 22 }}>
-      <section className="hero">
-        <h1>
-          {t("Your farm at a glance")} — {farmer.village || farmer.district}
-        </h1>
-        <p>
-          {seasonLabel(season)} · {farmer.region} ·{" "}
-          {overview.loading
-            ? "…"
-            : t("{n} active crops", { n: overview.data?.active_crops ?? 0 })}
-        </p>
-        <div className="hero-actions">
-          <Link className="btn btn-solid" to="/crops/new">
-            + {t("Add crop")}
-          </Link>
-          <Link className="btn" to="/observe">
-            ✎ {t("Record observation")}
-          </Link>
-          <Link className="btn" to="/alerts">
-            ⚑ {t("Alerts")} {alerts.data?.unread ? `(${alerts.data.unread})` : ""}
-          </Link>
+      <section className="dash-hero">
+        <FieldScene variant="hero" />
+        <div className="dash-hero-body">
+          <h1>
+            {t("Your farm at a glance")}
+            {place && (
+              <>
+                {" "}
+                — <span className="accent">{place}</span>
+              </>
+            )}
+          </h1>
+          <p>
+            {overview.loading
+              ? "…"
+              : t("{n} active crops", { n: overview.data?.active_crops ?? 0 })}
+          </p>
+          <div className="hero-actions">
+            <Link className="btn btn-lime" to="/crops/new">
+              + {t("Add crop")}
+            </Link>
+            <Link className="btn btn-glass" to="/observe">
+              ✎ {t("Record observation")}
+            </Link>
+            <Link className="btn btn-glass" to="/alerts">
+              ⚑ {t("Alerts")} {alerts.data?.unread ? `(${alerts.data.unread})` : ""}
+            </Link>
+          </div>
+        </div>
+
+        <div className="dash-stats">
+          <div className="dash-stat">
+            <small>{t("Active crops")}</small>
+            <b>{overview.loading ? "…" : overview.data?.active_crops ?? 0}</b>
+            <span>{farmer.region}</span>
+          </div>
+          <div className="dash-stat">
+            <small>{t("Pending observations")}</small>
+            <b>{overview.loading ? "…" : overview.data?.pending_observations ?? 0}</b>
+            <span>{t("{n} evaluated", { n: overview.data?.evaluated_observations ?? 0 })}</span>
+          </div>
+          <div className="dash-stat">
+            <small>{t("Unread alerts")}</small>
+            <b className="accent">{alerts.loading ? "…" : alerts.data?.unread ?? 0}</b>
+            <span>{t("{n} total alerts", { n: alertList.length })}</span>
+          </div>
+          <div className="dash-stat">
+            <small>{t("Overall hit rate")}</small>
+            <b className="accent">{overview.loading ? "…" : pct(overview.data?.overall_hit_rate)}</b>
+            <span>
+              {overview.data?.scored_observations
+                ? t("{n} scored observations", { n: overview.data.scored_observations })
+                : t("Needs evaluated observations")}
+            </span>
+          </div>
         </div>
       </section>
 
       <TodayPanel farmer={farmer} crops={activeCrops} forecast={weather} />
-
-      <div className="grid grid-4">
-        <Stat
-          label={t("Active crops")}
-          value={overview.loading ? "…" : overview.data?.active_crops ?? 0}
-          note={`${farmer.region}`}
-        />
-        <Stat
-          label={t("Pending observations")}
-          value={overview.loading ? "…" : overview.data?.pending_observations ?? 0}
-          note={t("{n} evaluated", { n: overview.data?.evaluated_observations ?? 0 })}
-        />
-        <Stat
-          label={t("Unread alerts")}
-          value={alerts.loading ? "…" : alerts.data?.unread ?? 0}
-          note={t("{n} total alerts", { n: alertList.length })}
-        />
-        <Stat
-          label={t("Overall hit rate")}
-          value={overview.loading ? "…" : pct(overview.data?.overall_hit_rate)}
-          note={
-            overview.data?.scored_observations
-              ? t("{n} scored observations", { n: overview.data.scored_observations })
-              : t("Needs evaluated observations")
-          }
-        />
-      </div>
 
       <div className="split">
         <div className="stack" style={{ gap: 20 }}>
@@ -179,6 +235,31 @@ export default function Dashboard() {
               )
             }
           >
+            <div className="loc-row">
+              {weather?.location?.label ? (
+                <span className="loc-tag" title={t("Where this forecast is for")}>
+                  <span className="loc-dot" />
+                  {weather.location.label}
+                </span>
+              ) : (
+                <span />
+              )}
+              <button
+                type="button"
+                className="btn btn-sm btn-lime"
+                onClick={saveMyLocation}
+                disabled={locating}
+              >
+                {locating ? <span className="spinner" /> : "◎"} {t("Use my current location")}
+              </button>
+            </div>
+            {weather?.location?.source && weather.location.source !== "gps" && (
+              <div className="tiny muted" style={{ marginBottom: 10 }}>
+                {t(
+                  "No GPS saved for you yet, so this uses the nearest known centre. Use your current location for a forecast at your own field.",
+                )}
+              </div>
+            )}
             {forecast.loading && <Spinner />}
             {forecast.error && (
               <Banner kind="warn">

@@ -70,6 +70,9 @@ export default function RecordObservation() {
   const recorderRef = useRef<MediaRecorder | null>(null);
   const chunksRef = useRef<Blob[]>([]);
   const finalRef = useRef<string>("");
+  const interimRef = useRef<string>("");
+  const recordingRef = useRef(false);
+  const [speechNote, setSpeechNote] = useState<string | null>(null);
 
   const activeCrop = (options.data?.crops ?? []).find((c: any) => c.id === cropId);
 
@@ -135,13 +138,17 @@ export default function RecordObservation() {
       recorderRef.current = recorder;
 
       const SR = (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
+      recordingRef.current = true;
       if (SR) {
         finalRef.current = "";
+        interimRef.current = "";
         setLiveTranscript("");
+        setSpeechNote(null);
         const recognition = new SR();
         recognition.lang = SPEECH_LOCALE[language as Lang] ?? "en-IN";
         recognition.interimResults = true;
         recognition.continuous = true;
+        recognition.maxAlternatives = 1;
         recognition.onresult = (event: any) => {
           let interim = "";
           for (let i = event.resultIndex; i < event.results.length; i += 1) {
@@ -149,9 +156,43 @@ export default function RecordObservation() {
             if (result.isFinal) finalRef.current += `${result[0].transcript} `;
             else interim += result[0].transcript;
           }
+          interimRef.current = interim;
           setLiveTranscript(`${finalRef.current}${interim}`.trim());
         };
-        recognition.onerror = () => setSpeechSupported(false);
+        recognition.onerror = (event: any) => {
+          const code = event?.error || "";
+          // A pause ("no-speech") or our own stop ("aborted") is not a failure;
+          // recognition simply restarts in onend below.
+          if (code === "no-speech" || code === "aborted") return;
+          recognition._fatal = true;
+          setSpeechSupported(false);
+          setSpeechNote(
+            code === "language-not-supported"
+              ? "This browser cannot transcribe the selected language. Keep recording and type what you said below."
+              : code === "network"
+                ? "Speech-to-text needs an internet connection. Keep recording and type what you said below."
+                : code === "not-allowed" || code === "service-not-allowed"
+                  ? "Speech-to-text was blocked by the browser. Keep recording and type what you said below."
+                  : null,
+          );
+        };
+        // Chrome ends continuous recognition after a pause, especially for
+        // Hindi, Kannada and Marathi. Keep listening until the farmer presses
+        // stop, and keep any words that were still in progress.
+        recognition.onend = () => {
+          if (interimRef.current) {
+            finalRef.current += `${interimRef.current} `;
+            interimRef.current = "";
+            setLiveTranscript(finalRef.current.trim());
+          }
+          if (recordingRef.current && !recognition._fatal) {
+            try {
+              recognition.start();
+            } catch {
+              /* already restarting */
+            }
+          }
+        };
         recognition.start();
         recognitionRef.current = recognition;
         setSpeechSupported(true);
@@ -165,6 +206,7 @@ export default function RecordObservation() {
   };
 
   const stopRecording = () => {
+    recordingRef.current = false;
     try {
       recognitionRef.current?.stop();
     } catch {
@@ -378,6 +420,8 @@ export default function RecordObservation() {
                 style={{ width: 170 }}
                 value={language}
                 onChange={(e) => setLanguage(e.target.value)}
+                disabled={recording}
+                title={recording ? "Stop recording to change the language" : undefined}
                 aria-label="Language"
               >
                 {LANGUAGE_OPTIONS.map((l) => (
@@ -408,8 +452,8 @@ export default function RecordObservation() {
                   </div>
                   {!speechSupported && (
                     <div className="tiny" style={{ marginTop: 6, color: "var(--amber)" }}>
-                      Browser transcription is unavailable here. Record, then type what you said
-                      below (the audio is still attached).
+                      {speechNote ||
+                        "Browser transcription is unavailable here. Record, then type what you said below (the audio is still attached)."}
                     </div>
                   )}
                 </div>

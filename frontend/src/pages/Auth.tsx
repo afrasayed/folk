@@ -546,7 +546,22 @@ export default function Auth({ onAuthenticated }: { onAuthenticated: (session: a
   const errorKind = error?.code === "no_account" || error?.code === "account_exists" ? "warn" : "error";
 
   return (
-    <div className="auth-screen">
+    <div className="auth-screen auth-split">
+      <aside className="auth-aside" aria-hidden="true">
+        <div className="brand">
+          <LogoMark size={36} />
+          <Wordmark suffix="AI" />
+        </div>
+        <div>
+          <h1>
+            Rooted in<br />
+            <span>what you see.</span>
+          </h1>
+          <p>Folk knowledge meets the forecast. Every advisory shows its evidence.</p>
+        </div>
+        <div className="auth-aside-ghost">folksense</div>
+      </aside>
+      <div className="auth-main">
       <div className="stack" style={{ gap: 16, width: 460, maxWidth: "100%" }}>
         <div className="row" style={{ gap: 12, alignItems: "center" }}>
           <LogoMark size={44} />
@@ -920,6 +935,7 @@ export default function Auth({ onAuthenticated }: { onAuthenticated: (session: a
         <div className="tiny muted" style={{ textAlign: "center" }}>
           You stay signed in on this device for 30 days. Sign out when you are done on a shared phone.
         </div>
+      </div>
       </div>
     </div>
   );
