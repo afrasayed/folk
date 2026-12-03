@@ -7,8 +7,12 @@ Remedies never display dosing, preparation, or application instructions.
 
 from __future__ import annotations
 
+import os
+import re
 from typing import Any
 
+import altair as alt
+import pandas as pd
 import streamlit as st
 
 from core.astro import astro_backend
@@ -18,13 +22,60 @@ REGIONAL_CAVEAT = (
     "conditions at your individual farm."
 )
 
+METHOD_LINE_PREFIX = "How it is traditionally described:"
+
+METHOD_FIXED_WARNING = (
+    "Historical description, not instructions and not tested. "
+    "Get medical help if it gets worse or you are unsure."
+)
+
+UNREVIEWED_LABEL = "Draft, not reviewed"
+
+_PAGE_VALUE_PATTERN = re.compile(r"\bp\.\s*([^\s,;)]+)", flags=re.IGNORECASE)
+
 EVIDENCE_BADGES: dict[str, tuple[str, str]] = {
-    "supported": ("Supported", "#1b7f4b"),
-    "partly_supported": ("Partly supported", "#b76e00"),
-    "not_supported": ("Not supported", "#a12b2b"),
-    "not_yet_tested": ("Not yet tested", "#556070"),
-    "unsafe_or_risky": ("Unsafe or risky", "#8b0000"),
+    "supported": ("Supported", "#1B7F4B"),
+    "partly_supported": ("Partly supported", "#9A5B00"),
+    "not_supported": ("Not supported", "#A12B2B"),
+    "not_yet_tested": ("Not yet tested", "#4A5568"),
+    "unsafe_or_risky": ("Unsafe or risky", "#8B0000"),
 }
+
+
+def render_chip(label: str, color: str) -> str:
+    """Return high-contrast HTML chip with text alongside colour."""
+    return (
+        f"<span style='display:inline-block;background:{color};color:#FFFFFF;"
+        f"padding:3px 10px;border-radius:12px;font-size:0.85rem;font-weight:600;"
+        f"margin-right:6px;margin-bottom:4px;'>{label}</span>"
+    )
+
+
+def _describe_what_was_tested(indicator: dict[str, Any], threshold_mm: float | None) -> str:
+    """Return plain-language description of what the backtester tested."""
+    rule = indicator.get("rule_json") or {}
+    rtype = rule.get("type")
+    thresh = f"{threshold_mm} mm/day" if threshold_mm is not None else "configured mm/day"
+
+    if indicator.get("entry_kind") == "decision_rule":
+        return "Decision rule for crop-variety adjustment; not tested against rainfall totals."
+    if not indicator.get("testable_from_archive"):
+        return "Requires field, phenology, wind, or sky observations not present in daily rainfall archives."
+    if rtype == "nakshatra_sequence":
+        ant = rule["antecedent"]["nakshatra"]
+        cons = ", ".join(rule["consequent"]["nakshatras"])
+        return f"Years with ≥{thresh} in {ant} vs. rain occurring in {cons}."
+    if rtype == "nakshatra_dry_spell":
+        ant = rule["antecedent"]["nakshatra"]
+        days = rule["consequent"].get("dry_days_following", 72)
+        return f"Rain-day proxy in first {rule['antecedent'].get('start_days', 3)} days of {ant} vs. {days} consecutive dry days."
+    if rtype == "lunar_tithi_fortnight":
+        return "Rain on Ashadh Shukla 2 & 5 (Amanta) vs. above-median rainfall in Ashadh Krishna + Shravan Shukla."
+    if rtype == "moon_phase_rain":
+        return f"Rain-day occurrence within ±1 day of {rule.get('phase', 'moon phase').replace('_', ' ')}."
+    if rtype == "nakshatra_occurrence":
+        return f"Proportion of years with ≥{thresh} during {rule.get('nakshatra')}."
+    return "Evaluated against daily precipitation archive."
 
 
 def format_indicator_card_data(
@@ -33,44 +84,81 @@ def format_indicator_card_data(
 ) -> dict[str, Any]:
     """Build a deterministic display dict for an indicator evidence card."""
     label_key = indicator.get("evidence_label", "not_yet_tested")
-    label_text, label_color = EVIDENCE_BADGES.get(label_key, ("Not yet tested", "#556070"))
+    label_text, label_color = EVIDENCE_BADGES.get(label_key, ("Not yet tested", "#4A5568"))
+
+    what_tested = _describe_what_was_tested(
+        indicator, backtest.get("rain_threshold_mm") if backtest else None
+    )
 
     if indicator.get("entry_kind") == "decision_rule":
         measured_text = "Farmer decision rule (crop adaptation); not a backtestable rain test."
         provenance = None
         holdout_text = None
-        period_splits_text = []
+        period_splits_rows: list[dict[str, Any]] = []
+        period_splits_text: list[str] = []
         weather_source = None
         baseline_hit_rate = None
         n_years_possible = None
+        n_condition_met = None
+        n_hits = None
+        hit_rate = None
+        ci_low = None
+        ci_high = None
+        p_raw = None
+        p_adj = None
         window_used = None
         chance_notice = None
+        high_baseline_notice = None
+        not_enough_data = False
     elif not indicator.get("testable_from_archive"):
         measured_text = "Not testable from precipitation archive alone (needs field observations)."
         provenance = None
         holdout_text = None
+        period_splits_rows = []
         period_splits_text = []
         weather_source = None
         baseline_hit_rate = None
         n_years_possible = None
+        n_condition_met = None
+        n_hits = None
+        hit_rate = None
+        ci_low = None
+        ci_high = None
+        p_raw = None
+        p_adj = None
         window_used = None
         chance_notice = None
+        high_baseline_notice = None
+        not_enough_data = False
     elif backtest is None:
         measured_text = "Not yet run against weather archive for this location."
         provenance = None
         holdout_text = None
+        period_splits_rows = []
         period_splits_text = []
         weather_source = None
         baseline_hit_rate = None
         n_years_possible = None
+        n_condition_met = None
+        n_hits = None
+        hit_rate = None
+        ci_low = None
+        ci_high = None
+        p_raw = None
+        p_adj = None
         window_used = None
         chance_notice = None
+        high_baseline_notice = None
+        not_enough_data = False
     else:
         provenance = backtest.get("data_provenance", "real")
         cfg = backtest.get("config_json") or {}
         weather_source = cfg.get("weather_source") or "Open-Meteo Historical Weather Archive"
-        n_cond = backtest.get("n_condition_met", 0)
+        n_condition_met = backtest.get("n_condition_met", 0)
         n_hits = backtest.get("n_hits")
+        hit_rate = backtest.get("hit_rate")
+        ci_low = backtest.get("ci_low")
+        ci_high = backtest.get("ci_high")
         baseline_hit_rate = backtest.get("baseline_hit_rate")
         if baseline_hit_rate is None:
             baseline_hit_rate = cfg.get("baseline_hit_rate")
@@ -78,31 +166,42 @@ def format_indicator_card_data(
         if n_years_possible is None:
             n_years_possible = cfg.get("n_years_possible")
         window_used = backtest.get("window_used") or cfg.get("window_used")
-
+        p_raw = backtest.get("p_value")
         p_adj = backtest.get("p_adjusted")
-        chance_notice = (
-            "Result not distinguishable from chance"
-            if (p_adj is not None and p_adj >= 0.05)
-            else None
+
+        not_enough_data = (
+            cfg.get("status") == "not enough data"
+            or n_condition_met < 5
+            or hit_rate is None
         )
 
-        if cfg.get("status") == "not enough data" or n_cond < 5 or backtest.get("hit_rate") is None:
-            measured_text = f"Not enough data (condition met in {n_cond} periods; minimum 5 required)."
+        if not_enough_data:
+            measured_text = f"Not enough data (condition met in {n_condition_met} periods; minimum 5 required)."
+            chance_notice = None
+            high_baseline_notice = None
         else:
             unit = "lunar cycles" if indicator["rule_json"].get("type") == "moon_phase_rain" else "years"
-            rate_pct = backtest["hit_rate"] * 100.0
-            ci_lo = backtest["ci_low"] * 100.0
-            ci_hi = backtest["ci_high"] * 100.0
-            p_raw = backtest["p_value"]
+            rate_pct = hit_rate * 100.0
+            ci_lo_pct = ci_low * 100.0
+            ci_hi_pct = ci_high * 100.0
             p_raw_str = f"{p_raw:.4f}" if p_raw is not None else "n/a (no negative-condition years)"
             p_adj_str = f"{p_adj:.4f}" if p_adj is not None else "n/a"
             base_str = f"{baseline_hit_rate * 100.0:.1f}%" if baseline_hit_rate is not None else "n/a"
             measured_text = (
-                f"{n_hits} of {n_cond} {unit} ({rate_pct:.1f}%, "
+                f"{n_hits} of {n_condition_met} {unit} ({rate_pct:.1f}%, "
                 f"permutation-null baseline: {base_str}, "
-                f"Wilson 95% CI: {ci_lo:.1f}%–{ci_hi:.1f}%, "
-                f"n={n_cond}, p={p_raw_str}, BH p_adj={p_adj_str})"
+                f"Wilson 95% CI: {ci_lo_pct:.1f}%–{ci_hi_pct:.1f}%, "
+                f"n={n_condition_met}, p={p_raw_str}, BH p_adj={p_adj_str})"
             )
+            if baseline_hit_rate is not None and baseline_hit_rate >= 0.95:
+                high_baseline_notice = "Test not informative: rain occurred in nearly every year"
+                chance_notice = None
+            elif p_adj is None or p_adj >= 0.05:
+                high_baseline_notice = None
+                chance_notice = "Result not distinguishable from chance"
+            else:
+                high_baseline_notice = None
+                chance_notice = None
 
         hold = backtest.get("holdout_json")
         if hold is None:
@@ -120,6 +219,7 @@ def format_indicator_card_data(
                 f"95% CI: {hold['ci_low'] * 100.0:.1f}%–{hold['ci_high'] * 100.0:.1f}%)"
             )
 
+        period_splits_rows = []
         period_splits_text = []
         for sp in backtest.get("period_splits_json") or []:
             if sp.get("status") == "not enough data" or sp.get("hit_rate") is None:
@@ -127,11 +227,31 @@ def format_indicator_card_data(
                     f"{sp['period']} ({sp.get('years_tested', 'n/a')}): "
                     f"Not enough data (n={sp.get('n_condition_met', 0)})"
                 )
+                period_splits_rows.append(
+                    {
+                        "Period": sp["period"],
+                        "Years": sp.get("years_tested", "n/a"),
+                        "Condition Met": sp.get("n_condition_met", 0),
+                        "Hits": "—",
+                        "Hit Rate": "Not enough data",
+                        "Wilson 95% CI": "—",
+                    }
+                )
             else:
                 period_splits_text.append(
                     f"{sp['period']} ({sp.get('years_tested', 'n/a')}): "
                     f"{sp['n_hits']} of {sp['n_condition_met']} ({sp['hit_rate'] * 100.0:.1f}%, "
                     f"95% CI: {sp['ci_low'] * 100.0:.1f}%–{sp['ci_high'] * 100.0:.1f}%)"
+                )
+                period_splits_rows.append(
+                    {
+                        "Period": sp["period"],
+                        "Years": sp.get("years_tested", "n/a"),
+                        "Condition Met": sp["n_condition_met"],
+                        "Hits": sp["n_hits"],
+                        "Hit Rate": f"{sp['hit_rate'] * 100.0:.1f}%",
+                        "Wilson 95% CI": f"{sp['ci_low'] * 100.0:.1f}%–{sp['ci_high'] * 100.0:.1f}%",
+                    }
                 )
 
     return {
@@ -140,6 +260,7 @@ def format_indicator_card_data(
         "category": indicator["category"],
         "entry_kind": indicator.get("entry_kind", "indicator"),
         "belief": indicator["belief_text"],
+        "what_tested": what_tested,
         "region": indicator.get("region"),
         "region_origin": indicator["region_origin"],
         "evidence_label": label_key,
@@ -150,14 +271,25 @@ def format_indicator_card_data(
         "source_url": indicator.get("source_url"),
         "weather_source": weather_source,
         "measured_result": measured_text,
+        "not_enough_data": not_enough_data,
         "chance_notice": chance_notice,
+        "high_baseline_notice": high_baseline_notice,
+        "n_condition_met": n_condition_met,
+        "n_hits": n_hits,
+        "hit_rate": hit_rate,
+        "ci_low": ci_low,
+        "ci_high": ci_high,
+        "p_value": p_raw,
+        "p_adjusted": p_adj,
         "baseline_hit_rate": baseline_hit_rate,
         "n_years_possible": n_years_possible,
         "window_used": window_used,
         "astro_method": astro_backend(),
         "is_cached": bool(backtest.get("is_cached")) if backtest else False,
+        "run_at": backtest.get("run_at") if backtest else None,
         "holdout_result": holdout_text,
         "period_splits": period_splits_text,
+        "period_splits_rows": period_splits_rows,
         "data_provenance": provenance,
         "years_tested": backtest.get("years_tested") if backtest else None,
         "rain_threshold_mm": backtest.get("rain_threshold_mm") if backtest else None,
@@ -166,29 +298,164 @@ def format_indicator_card_data(
     }
 
 
+def _build_hit_vs_baseline_chart(card: dict[str, Any]) -> alt.Chart | None:
+    """Build an Altair chart comparing observed hit rate (with Wilson 95% CI) vs baseline."""
+    if card["not_enough_data"] or card["hit_rate"] is None or card["baseline_hit_rate"] is None:
+        return None
+
+    df = pd.DataFrame(
+        [
+            {
+                "Series": "Observed",
+                "Rate": round(card["hit_rate"] * 100.0, 2),
+                "Low": round(card["ci_low"] * 100.0, 2),
+                "High": round(card["ci_high"] * 100.0, 2),
+            },
+            {
+                "Series": "Baseline (Null)",
+                "Rate": round(card["baseline_hit_rate"] * 100.0, 2),
+                "Low": round(card["baseline_hit_rate"] * 100.0, 2),
+                "High": round(card["baseline_hit_rate"] * 100.0, 2),
+            },
+        ]
+    )
+
+    bars = (
+        alt.Chart(df)
+        .mark_bar(size=42, cornerRadiusTopLeft=4, cornerRadiusTopRight=4)
+        .encode(
+            x=alt.X("Series:N", title=None, axis=alt.Axis(labelAngle=0)),
+            y=alt.Y("Rate:Q", title="Hit rate (%)", scale=alt.Scale(domain=[0, 100])),
+            color=alt.Color(
+                "Series:N",
+                scale=alt.Scale(domain=["Observed", "Baseline (Null)"], range=["#2E6F40", "#7D8B80"]),
+                legend=None,
+            ),
+            tooltip=["Series", "Rate", "Low", "High"],
+        )
+    )
+
+    err = (
+        alt.Chart(df[df["Series"] == "Observed"])
+        .mark_rule(color="#1B2A1E", strokeWidth=2.5)
+        .encode(x="Series:N", y="Low:Q", y2="High:Q")
+    )
+
+    return (bars + err).properties(height=210, title="Observed hit rate (95% Wilson CI) vs. permutation baseline")
+
+
+def _extract_page_value(sources: list[dict[str, Any]]) -> str:
+    """Return the page value from the first citation that names one ('' if none)."""
+    for src in sources:
+        match = _PAGE_VALUE_PATTERN.search(src.get("citation") or "")
+        if match:
+            return match.group(1)
+    return ""
+
+
 def format_remedy_card_data(remedy: dict[str, Any]) -> dict[str, Any]:
     """Build a deterministic display dict for a folk remedy card.
 
     Strictly omits any dosing, preparation, or application instructions.
+    The optional method line is a paraphrase written only by the archivist and
+    is shown only when every gate below is satisfied.
     """
     label_key = remedy["evidence_label"]
-    label_text, label_color = EVIDENCE_BADGES.get(label_key, ("Not yet tested", "#556070"))
+    label_text, label_color = EVIDENCE_BADGES.get(label_key, ("Not yet tested", "#4A5568"))
+    sources = remedy.get("sources_json") or []
+
+    has_safety_risk = bool(remedy.get("has_safety_risk"))
+    serious_condition_flag = bool(remedy.get("serious_condition_flag")) or (
+        "seek medical care" in remedy["safety_note"].lower()
+    ) or ("medical assessment" in remedy["safety_note"].lower())
+    name_uncertain = bool(remedy.get("name_uncertain")) or (
+        "uncertain" in remedy["evidence_summary"].lower()
+    )
+
+    page_value = _extract_page_value(sources)
+    method_description = (remedy.get("method_description") or "").strip()
+    evidence_note = (remedy.get("evidence_note") or "").strip()
+    caution_note = (remedy.get("caution_note") or "").strip()
+    method_sources = remedy.get("method_sources") or []
+    effective_sources = method_sources if method_sources else sources
+    method_checked = bool(remedy.get("method_checked"))
+
+    demo_show_unreviewed = (
+        os.getenv("DEMO_SHOW_UNREVIEWED", "").strip().lower() in {"1", "true", "yes"}
+    )
+    passes_safety_gates = (
+        page_value.strip().upper() != "TODO"
+        and not has_safety_risk
+        and not name_uncertain
+        and not serious_condition_flag
+    )
+    passes_review_gate = method_checked and len(effective_sources) >= 2
+    show_method = bool(
+        method_description
+        and passes_safety_gates
+        and (passes_review_gate or demo_show_unreviewed)
+    )
+    is_unreviewed_preview = bool(show_method and not passes_review_gate)
+    method_line = (
+        f"{METHOD_LINE_PREFIX} {method_description}" if show_method else None
+    )
+
     return {
         "id": remedy["id"],
         "name": remedy["name"],
         "plant_or_material": remedy["plant_or_material"],
         "part": remedy["part"],
         "use_category": remedy["use_category"],
+        "region": remedy.get("region"),
         "region_origin": remedy["region_origin"],
         "evidence_label": label_key,
         "evidence_label_display": label_text,
         "label_color": label_color,
-        "has_safety_risk": bool(remedy.get("has_safety_risk")),
+        "has_safety_risk": has_safety_risk,
+        "serious_condition_flag": serious_condition_flag,
+        "name_uncertain": name_uncertain,
+        "page": page_value,
+        "method_description": method_description,
+        "evidence_note": evidence_note,
+        "caution_note": caution_note,
+        "method_sources": effective_sources,
+        "method_checked": method_checked,
+        "show_method": show_method,
+        "is_unreviewed_preview": is_unreviewed_preview,
+        "method_line": method_line,
+        "method_warning": METHOD_FIXED_WARNING,
         "evidence_summary": remedy["evidence_summary"],
         "safety_note": remedy["safety_note"],
         "source_type": remedy["source_type"],
-        "sources": remedy.get("sources_json") or [],
+        "sources": sources,
     }
+
+
+def render_method_description(card: dict[str, Any]) -> None:
+    """Render the archivist's method description, notes, sources, and fixed warning."""
+    if not card.get("show_method") or not card.get("method_line"):
+        return
+    if card.get("is_unreviewed_preview"):
+        st.markdown(render_chip(UNREVIEWED_LABEL, "#6B7280"), unsafe_allow_html=True)
+    st.markdown(f"**{card['method_line']}**")
+    if card.get("evidence_note"):
+        st.markdown(f"**Evidence note:** {card['evidence_note']}")
+    if card.get("caution_note"):
+        st.markdown(f"**Caution note:** {card['caution_note']}")
+    method_sources = card.get("method_sources") or []
+    if method_sources:
+        st.markdown("**Method sources:**")
+        for src in method_sources:
+            if isinstance(src, dict):
+                cite = src.get("citation") or src.get("title") or str(src)
+                url = src.get("url")
+                if url:
+                    st.markdown(f"- [{cite}]({url})")
+                else:
+                    st.markdown(f"- {cite}")
+            else:
+                st.markdown(f"- {src}")
+    st.caption(METHOD_FIXED_WARNING)
 
 
 def render_indicator_card(
@@ -210,22 +477,55 @@ def render_indicator_card(
             )
         with cols[1]:
             st.markdown(
-                f"<div style='text-align:right;'>"
-                f"<span style='background:{card['label_color']};color:white;padding:4px 10px;"
-                f"border-radius:12px;font-size:0.85em;font-weight:600;'>"
-                f"{card['evidence_label_display']}</span></div>",
+                f"<div style='text-align:right;'>{render_chip(card['evidence_label_display'], card['label_color'])}</div>",
                 unsafe_allow_html=True,
             )
 
+        if card["evidence_label"] == "partly_supported":
+            st.caption("Some published evidence exists. This is not advice to use it.")
+
         st.markdown(f"**Belief:** {card['belief']}")
-        st.markdown(f"**Measured result:** {card['measured_result']}")
+        st.markdown(f"**What we tested:** {card['what_tested']}")
+
+        if card["not_enough_data"]:
+            st.warning(f"**Not enough data** — {card['measured_result']}")
+        elif card["hit_rate"] is not None:
+            m1, m2, m3 = st.columns(3)
+            with m1:
+                st.metric(
+                    "Observed hit rate",
+                    f"{card['hit_rate'] * 100.0:.1f}%",
+                    help=f"Wilson 95% CI: {card['ci_low'] * 100.0:.1f}%–{card['ci_high'] * 100.0:.1f}%",
+                )
+            with m2:
+                base_disp = (
+                    f"{card['baseline_hit_rate'] * 100.0:.1f}%"
+                    if card["baseline_hit_rate"] is not None
+                    else "n/a"
+                )
+                st.metric("Baseline (permutation null)", base_disp)
+            with m3:
+                st.metric("Sample size", f"{card['n_hits']} / {card['n_condition_met']}")
+
+            st.markdown(f"**Measured result:** {card['measured_result']}")
+
+            chart = _build_hit_vs_baseline_chart(card)
+            if chart is not None:
+                st.altair_chart(chart, width="stretch")
+        else:
+            st.markdown(f"**Measured result:** {card['measured_result']}")
+
         if card["chance_notice"]:
-            st.warning(f"**{card['chance_notice']}** (BH-adjusted p ≥ 0.05)")
+            st.warning(f"**{card['chance_notice']}** (BH-adjusted p ≥ 0.05 or n/a)")
+        if card["high_baseline_notice"]:
+            st.info(f"**{card['high_baseline_notice']}** (baseline ≥ 95%)")
 
         if card["data_provenance"]:
-            cached_tag = " · Source status: **cached**" if card["is_cached"] else ""
+            cache_lbl = "cached" if card["is_cached"] else "live"
+            ts_lbl = f" ({card['run_at'][:19]}Z)" if card["run_at"] else ""
             st.caption(
-                f"Number provenance: **{card['data_provenance']}**{cached_tag} · "
+                f"Number provenance: **{card['data_provenance']}** · "
+                f"Run status: **{cache_lbl}**{ts_lbl} · "
                 f"Discovery span: `{card['years_tested']}` · "
                 f"Years condition possible: `{card['n_years_possible']}` · "
                 f"Rain-day threshold: `{card['rain_threshold_mm']} mm` · "
@@ -234,12 +534,20 @@ def render_indicator_card(
             )
         else:
             st.caption(f"Calculation method: `{card['astro_method']}`")
+
         if card["holdout_result"]:
             st.markdown(f"**Confirmation holdout:** {card['holdout_result']}")
-        if card["period_splits"]:
+
+        if card["period_splits_rows"]:
             st.markdown("**Period splits:**")
-            for sp_line in card["period_splits"]:
-                st.markdown(f"- {sp_line}")
+            st.dataframe(pd.DataFrame(card["period_splits_rows"]), width="stretch", hide_index=True)
+            split_ranges = ", ".join(
+                f"{r['Period']} ({r['Years']})" for r in card["period_splits_rows"]
+            )
+            st.caption(
+                f"Year ranges: Main discovery `{card['years_tested']}` (77y; excludes held-out last 10y) · "
+                f"Splits: {split_ranges} (total 76y: excludes 1940–1950 and includes held-out years in 1981–present)."
+            )
 
         src_line = card["source_citation"]
         if card["source_url"]:
@@ -277,14 +585,16 @@ def render_remedy_card(remedy: dict[str, Any], key_prefix: str = "") -> None:
             )
         with cols[1]:
             st.markdown(
-                f"<div style='text-align:right;'>"
-                f"<span style='background:{card['label_color']};color:white;padding:4px 10px;"
-                f"border-radius:12px;font-size:0.85em;font-weight:600;'>"
-                f"{card['evidence_label_display']}</span></div>",
+                f"<div style='text-align:right;'>{render_chip(card['evidence_label_display'], card['label_color'])}</div>",
                 unsafe_allow_html=True,
             )
 
+        if card["evidence_label"] == "partly_supported":
+            st.caption("Some published evidence exists. This is not advice to use it.")
+
         st.markdown(f"**Evidence summary:** {card['evidence_summary']}")
+
+        render_method_description(card)
 
         if card["has_safety_risk"]:
             st.error(f"**Safety warning (`has_safety_risk = true`):** {card['safety_note']}")

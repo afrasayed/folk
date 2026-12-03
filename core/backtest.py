@@ -605,7 +605,15 @@ def _evaluate_period_splits(
     seed: int,
     reference_median_mm: float | None = None,
 ) -> list[dict[str, Any]]:
-    """Evaluate an indicator separately across configured historical period splits."""
+    """Evaluate an indicator separately across configured historical period splits.
+
+    Note on year counts:
+    - The main discovery span covers 1940-2016 (77 complete years) because the last
+      HOLDOUT_YEARS (10 years: 2017-2026) are reserved for out-of-sample confirmation.
+    - The default period splits evaluate 1951-1980 (30 years) and 1981-2026 (46 years),
+      totaling 76 years across all_years (1940-1950 is before the 1951 split start,
+      and 2017-2026 is included in 1981-present).
+    """
     period_results: list[dict[str, Any]] = []
     for p_idx, (label, start_y, end_y) in enumerate(period_split):
         p_years = [

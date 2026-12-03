@@ -119,6 +119,15 @@ CREATE TABLE IF NOT EXISTS remedies (
         )
     ),
     has_safety_risk INTEGER NOT NULL DEFAULT 0 CHECK (has_safety_risk IN (0, 1)),
+    serious_condition_flag INTEGER NOT NULL DEFAULT 0 CHECK (serious_condition_flag IN (0, 1)),
+    name_uncertain INTEGER NOT NULL DEFAULT 0 CHECK (name_uncertain IN (0, 1)),
+    -- Optional, archivist-written paraphrase of how the source describes the method.
+    -- Never filled automatically; NULL/empty means no method line is shown.
+    method_description TEXT,
+    evidence_note TEXT,
+    caution_note TEXT,
+    method_sources TEXT,
+    method_checked INTEGER NOT NULL DEFAULT 0 CHECK (method_checked IN (0, 1)),
     evidence_summary TEXT NOT NULL,
     safety_note TEXT NOT NULL,
     source_type TEXT NOT NULL CHECK (

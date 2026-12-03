@@ -4,12 +4,21 @@ from __future__ import annotations
 
 import hashlib
 import json
+import logging
+import re
 import sqlite3
 from pathlib import Path
 from typing import Any
 
 import config
 from core.astro import build_nakshatra_comparison_rows
+
+logger = logging.getLogger("folklens.db")
+
+DIGITS_OR_UNITS_PATTERN = re.compile(
+    r"(\d|\b(?:mg|g|gm|grams?|kg|ml|l|liters?|litres?|oz|ounce|ounces|tsp|tbsp|teaspoons?|tablespoons?|cups?|drops?|pinch)\b)",
+    flags=re.IGNORECASE,
+)
 
 ALLOWED_EVIDENCE_LABELS = frozenset(
     {
@@ -139,6 +148,34 @@ def init_db(
     conn = get_connection(target)
     try:
         conn.executescript(schema_sql)
+        # Lightweight migration for existing DBs lacking newer remedies columns
+        rem_cols = {r[1] for r in conn.execute("PRAGMA table_info(remedies)").fetchall()}
+        if "serious_condition_flag" not in rem_cols:
+            conn.execute(
+                "ALTER TABLE remedies ADD COLUMN serious_condition_flag INTEGER NOT NULL DEFAULT 0"
+            )
+        if "name_uncertain" not in rem_cols:
+            conn.execute(
+                "ALTER TABLE remedies ADD COLUMN name_uncertain INTEGER NOT NULL DEFAULT 0"
+            )
+        if "method_description" not in rem_cols:
+            conn.execute("ALTER TABLE remedies ADD COLUMN method_description TEXT")
+        if "evidence_note" not in rem_cols:
+            conn.execute("ALTER TABLE remedies ADD COLUMN evidence_note TEXT")
+        if "caution_note" not in rem_cols:
+            conn.execute("ALTER TABLE remedies ADD COLUMN caution_note TEXT")
+        if "method_sources" not in rem_cols:
+            conn.execute("ALTER TABLE remedies ADD COLUMN method_sources TEXT")
+        if "method_checked" not in rem_cols:
+            conn.execute(
+                "ALTER TABLE remedies ADD COLUMN method_checked INTEGER NOT NULL DEFAULT 0"
+            )
+        if "method_description" not in rem_cols:
+            conn.execute("ALTER TABLE remedies ADD COLUMN method_description TEXT")
+        if "method_checked" not in rem_cols:
+            conn.execute(
+                "ALTER TABLE remedies ADD COLUMN method_checked INTEGER NOT NULL DEFAULT 0"
+            )
 
         for row in indicators:
             citation = (row.get("source_citation") or "").strip()
@@ -232,9 +269,10 @@ def init_db(
                 INSERT INTO remedies (
                     id, name, plant_or_material, part, use_category, region,
                     region_origin, evidence_label, has_safety_risk,
+                    serious_condition_flag, name_uncertain,
                     evidence_summary, safety_note, source_type, sources_json
                 )
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 ON CONFLICT(id) DO UPDATE SET
                     name = excluded.name,
                     plant_or_material = excluded.plant_or_material,
@@ -244,6 +282,8 @@ def init_db(
                     region_origin = excluded.region_origin,
                     evidence_label = excluded.evidence_label,
                     has_safety_risk = excluded.has_safety_risk,
+                    serious_condition_flag = excluded.serious_condition_flag,
+                    name_uncertain = excluded.name_uncertain,
                     evidence_summary = excluded.evidence_summary,
                     safety_note = excluded.safety_note,
                     source_type = excluded.source_type,
@@ -259,6 +299,8 @@ def init_db(
                     row["region_origin"],
                     evidence_label,
                     1 if row.get("has_safety_risk") else 0,
+                    1 if row.get("serious_condition_flag") else 0,
+                    1 if row.get("name_uncertain") else 0,
                     row["evidence_summary"],
                     row["safety_note"],
                     source_type,
@@ -361,6 +403,7 @@ def init_db(
     finally:
         conn.close()
 
+    load_method_descriptions(db_path=target)
     return target
 
 
@@ -390,6 +433,14 @@ def fetch_remedies(db_path: Path | str | None = None) -> list[dict[str, Any]]:
             item = dict(r)
             item["sources_json"] = json.loads(item["sources_json"])
             item["has_safety_risk"] = bool(item["has_safety_risk"])
+            item["serious_condition_flag"] = bool(item.get("serious_condition_flag", 0))
+            item["name_uncertain"] = bool(item.get("name_uncertain", 0))
+            item["method_checked"] = bool(item.get("method_checked", 0))
+            item["method_description"] = item.get("method_description") or ""
+            item["evidence_note"] = item.get("evidence_note") or ""
+            item["caution_note"] = item.get("caution_note") or ""
+            raw_ms = item.get("method_sources")
+            item["method_sources"] = json.loads(raw_ms) if raw_ms else []
             result.append(item)
         return result
     finally:
@@ -447,6 +498,76 @@ def fetch_nakshatra_dates(db_path: Path | str | None = None) -> list[dict[str, A
         return result
     finally:
         conn.close()
+
+
+def load_method_descriptions(
+    method_path: Path | str | None = None,
+    db_path: Path | str | None = None,
+) -> dict[str, Any]:
+    """Load data/method_descriptions.json and attach to matching remedy rows.
+
+    Matches by plant_or_material and use_category_contains.
+    Rejects any description containing digits or measurement units and logs a warning.
+    Never edits the description text.
+    """
+    target_json = Path(method_path) if method_path else config.METHOD_DESCRIPTIONS_PATH
+    if not target_json.exists():
+        return {"loaded": 0, "rejected": 0, "warnings": []}
+
+    entries = json.loads(target_json.read_text(encoding="utf-8"))
+    conn = get_connection(db_path)
+    loaded = 0
+    rejected = 0
+    warnings: list[str] = []
+    try:
+        rems = [dict(r) for r in conn.execute("SELECT id, plant_or_material, use_category FROM remedies").fetchall()]
+        for entry in entries:
+            plant_key = (entry.get("plant_or_material") or "").strip().lower()
+            use_sub = (entry.get("use_category_contains") or "").strip().lower()
+            desc = entry.get("method_description") or ""
+
+            if DIGITS_OR_UNITS_PATTERN.search(desc):
+                msg = (
+                    f"Rejected method_description for {plant_key!r} ({use_sub!r}): "
+                    "contains digits or units."
+                )
+                logger.warning(msg)
+                warnings.append(msg)
+                rejected += 1
+                continue
+
+            matched = [
+                r
+                for r in rems
+                if plant_key in (r["plant_or_material"] or "").lower()
+                and use_sub in (r["use_category"] or "").lower()
+            ]
+            for r in matched:
+                conn.execute(
+                    """
+                    UPDATE remedies
+                    SET method_description = ?,
+                        evidence_note = ?,
+                        caution_note = ?,
+                        method_sources = ?,
+                        method_checked = ?
+                    WHERE id = ?
+                    """,
+                    (
+                        desc,
+                        entry.get("evidence_note"),
+                        entry.get("caution_note"),
+                        json.dumps(entry.get("method_sources") or [], ensure_ascii=False),
+                        1 if entry.get("method_checked") else 0,
+                        r["id"],
+                    ),
+                )
+                loaded += 1
+        conn.commit()
+    finally:
+        conn.close()
+
+    return {"loaded": loaded, "rejected": rejected, "warnings": warnings}
 
 
 if __name__ == "__main__":

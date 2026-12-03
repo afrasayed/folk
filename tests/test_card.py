@@ -4,8 +4,53 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from app.card import REGIONAL_CAVEAT, format_indicator_card_data, format_remedy_card_data
+from pytest import mark
+
+from app.card import (
+    METHOD_FIXED_WARNING,
+    METHOD_LINE_PREFIX,
+    REGIONAL_CAVEAT,
+    format_indicator_card_data,
+    format_remedy_card_data,
+)
 from db.init import fetch_indicators, fetch_remedies, init_db
+
+BOOK_CITATION_P142 = (
+    "de Braganca Pereira, A. B. (1940; transl. M. A. Couto, 2008). "
+    "Ethnography of Goa, Daman and Diu. Penguin. p. 142"
+)
+
+METHOD_TEXT = "The source describes the leaf being prepared in water for the complaint."
+
+
+def _remedy_with_method(**overrides) -> dict:
+    """Return a remedy row that satisfies every method-line gate, with overrides."""
+    base = {
+        "id": "REM_TEST_METHOD",
+        "name": "Test plant (Leaf) for Fever",
+        "plant_or_material": "Test plant",
+        "part": "Leaf",
+        "use_category": "Fever",
+        "region": "goa_konkan",
+        "region_origin": "Goa, Daman & Diu (Folk Medicine)",
+        "evidence_label": "not_yet_tested",
+        "has_safety_risk": False,
+        "serious_condition_flag": False,
+        "name_uncertain": False,
+        "method_description": METHOD_TEXT,
+        "method_checked": True,
+        "evidence_summary": "Historical ethnographic record of a fever complaint.",
+        "safety_note": (
+            "Historical use is not evidence of efficacy or safety; consult a qualified clinician."
+        ),
+        "source_type": "historical_ethnography",
+        "sources_json": [
+            {"citation": BOOK_CITATION_P142, "url": None, "source_quality": "secondary_report"},
+            {"citation": "Secondary Ethnographic Survey (1962)", "url": None, "source_quality": "secondary_report"},
+        ],
+    }
+    base.update(overrides)
+    return base
 
 
 def test_indicator_and_remedy_card_formatting(tmp_path: Path) -> None:
@@ -90,3 +135,39 @@ def test_indicator_and_remedy_card_formatting(tmp_path: Path) -> None:
     combined_text = (sitaphal["evidence_summary"] + " " + sitaphal["safety_note"]).lower()
     for forbidden in ("grams", "ml", "boil", "apply", "rub", "paste", "dose", "teaspoon"):
         assert forbidden not in combined_text
+
+
+def test_method_line_shows_only_when_every_gate_is_true() -> None:
+    card = format_remedy_card_data(_remedy_with_method())
+
+    assert card["page"] == "142"
+    assert card["show_method"] is True
+    assert card["method_line"] == f"{METHOD_LINE_PREFIX} {METHOD_TEXT}"
+    # The fixed warning always accompanies a shown method line.
+    assert card["method_warning"] == METHOD_FIXED_WARNING
+
+
+@mark.parametrize(
+    "overrides",
+    [
+        {"method_description": ""},
+        {"method_checked": False},
+        {"sources_json": [{"citation": BOOK_CITATION_P142.replace("142", "TODO")}]},
+        {"has_safety_risk": True},
+        {"name_uncertain": True},
+        {"serious_condition_flag": True},
+    ],
+    ids=[
+        "empty-description",
+        "not-checked",
+        "page-todo",
+        "safety-risk",
+        "name-uncertain",
+        "serious-condition",
+    ],
+)
+def test_method_line_hidden_when_any_gate_fails(overrides: dict) -> None:
+    card = format_remedy_card_data(_remedy_with_method(**overrides))
+
+    assert card["show_method"] is False
+    assert card["method_line"] is None

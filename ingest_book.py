@@ -44,6 +44,40 @@ FORBIDDEN_FRONTMATTER_KEYS = frozenset(
     }
 )
 
+KNOWN_FRONTMATTER_KEYS = frozenset(
+    {
+        "page",
+        "section",
+        "entry_type",
+        "plant_or_material",
+        "part",
+        "use_category",
+        "region_origin",
+        "serious_condition_flag",
+        "has_safety_risk",
+        "name_uncertain",
+        "method_description",
+        "method_checked",
+    }
+)
+
+METHOD_DESCRIPTION_MAX_SENTENCES = 2
+
+# Dosing/measurement guard for the optional method_description field: any digit,
+# unit, or quantity strips the whole field (it is written only from printed pages).
+METHOD_DESCRIPTION_QUANTITY_PATTERN = re.compile(
+    r"\d"
+    r"|\b(?:mg|g|ml)\b"
+    r"|ounce|spoon|cup|drop|minute|hour|day",
+    flags=re.IGNORECASE,
+)
+
+# Existing card rule: no "cure", "treat", or "relieves" wording anywhere on a card.
+METHOD_CLAIM_PATTERN = re.compile(
+    r"\b(?:cure|cures|cured|treat|treats|treated|treated|relieve|relieves|relieved)\b",
+    flags=re.IGNORECASE,
+)
+
 # Patterns indicating dosing, preparation, or application steps
 DOSING_PREP_PATTERN = re.compile(
     r"\b("
@@ -109,6 +143,12 @@ def sanitize_paraphrase(
         logger.warning(warnings[-1])
         meta.pop(bad_key, None)
 
+    for unk_key in sorted(set(meta.keys()) - KNOWN_FRONTMATTER_KEYS):
+        warnings.append(
+            f"{source_name}: unknown front-matter key '{unk_key}' ignored."
+        )
+        logger.warning(warnings[-1])
+
     raw_sentences = [s.strip() for s in re.split(r"(?<=[.!?])\s+", body.strip()) if s.strip()]
     clean_sentences: list[str] = []
     for sent in raw_sentences:
@@ -135,6 +175,58 @@ def sanitize_paraphrase(
     return paraphrase, warnings
 
 
+def _parse_bool(val: str | None) -> bool:
+    return str(val or "").strip().lower() in {"1", "true", "yes"}
+
+
+def parse_method_description(
+    raw: str | None, source_name: str
+) -> tuple[str, list[str]]:
+    """Validate the optional method_description front-matter field.
+
+    Returns (description, warnings). The description is stripped to "" when it
+    contains a digit, unit, or quantity (dosing/measurement guard) and is capped
+    at two sentences. It is a paraphrase of the source, never written by code.
+    """
+    warnings: list[str] = []
+    text = " ".join(str(raw or "").split())
+    # Front matter values are raw lines; a "treats" substring inside another word
+    # (e.g. "treatment") is matched by the pattern's word boundaries only.
+
+    if not text:
+        return "", warnings
+
+    claim = METHOD_CLAIM_PATTERN.search(text)
+    if claim:
+        msg = (
+            f"{source_name}: stripped method_description (contains the efficacy claim "
+            f"'{claim.group(0)}'); 'cure', 'treat', and 'relieves' are not allowed."
+        )
+        warnings.append(msg)
+        logger.warning(msg)
+        return "", warnings
+
+    if METHOD_DESCRIPTION_QUANTITY_PATTERN.search(text):
+        msg = (
+            f"{source_name}: stripped method_description (contains a digit, unit, "
+            "or quantity); dosing and measurements are not allowed."
+        )
+        warnings.append(msg)
+        logger.warning(msg)
+        return "", warnings
+
+    sentences = [s.strip() for s in re.split(r"(?<=[.!?])\s+", text) if s.strip()]
+    if len(sentences) > METHOD_DESCRIPTION_MAX_SENTENCES:
+        msg = (
+            f"{source_name}: method_description exceeded 2 sentences; truncated to 2 sentences."
+        )
+        warnings.append(msg)
+        logger.warning(msg)
+        sentences = sentences[:METHOD_DESCRIPTION_MAX_SENTENCES]
+
+    return " ".join(sentences).strip(), warnings
+
+
 def ingest_book_extracts(
     extracts_dir: Path | str | None = None,
     db_path: Path | str | None = None,
@@ -148,28 +240,36 @@ def ingest_book_extracts(
     )
     if not extract_files:
         logger.info("No book extract markdown files found in %s; nothing ingested.", target_dir)
-        return {"ingested_count": 0, "warnings": [], "entries": []}
+        return {"ingested_count": 0, "skipped_count": 0, "warnings": [], "entries": []}
 
     db_file = init_db(db_path=db_path)
     conn = get_connection(db_file)
     ingested_ids: list[str] = []
+    skipped_files: list[str] = []
     all_warnings: list[str] = []
 
     try:
         for path in extract_files:
-            meta, body = _parse_markdown_extract(path)
-            paraphrase, warnings = sanitize_paraphrase(meta, body, path.name)
-            all_warnings.extend(warnings)
+            try:
+                meta, body = _parse_markdown_extract(path)
+                paraphrase, warnings = sanitize_paraphrase(meta, body, path.name)
+                all_warnings.extend(warnings)
 
-            for req in ("page", "section", "entry_type", "plant_or_material", "part", "use_category"):
-                if not meta.get(req):
-                    raise ValueError(f"{path.name}: missing required front-matter field '{req}'")
+                for req in ("page", "section", "entry_type", "plant_or_material", "part", "use_category"):
+                    if not meta.get(req):
+                        raise ValueError(f"{path.name}: missing required front-matter field '{req}'")
 
-            page = meta["page"]
-            section = meta["section"]
-            entry_type = meta["entry_type"].lower()
-            if entry_type not in {"remedy", "indicator"}:
-                raise ValueError(f"{path.name}: entry_type must be 'remedy' or 'indicator'")
+                page = meta["page"]
+                section = meta["section"]
+                entry_type = meta["entry_type"].lower()
+                if entry_type not in {"remedy", "indicator"}:
+                    raise ValueError(f"{path.name}: entry_type must be 'remedy' or 'indicator'")
+            except Exception as exc:
+                msg = f"{path.name}: skipped ({exc})"
+                all_warnings.append(msg)
+                logger.warning(msg)
+                skipped_files.append(path.name)
+                continue
 
             citation = BOOK_CITATION_TEMPLATE.format(page=page)
             digest = hashlib.sha1(f"{path.name}|{page}|{meta['plant_or_material']}".encode("utf-8")).hexdigest()[:8].upper()
@@ -177,6 +277,27 @@ def ingest_book_extracts(
             if entry_type == "remedy":
                 row_id = f"REM_BOOK_{digest}"
                 name = f"{meta['plant_or_material']} ({meta['part']}) for {meta['use_category']}"
+                has_safety_risk = _parse_bool(meta.get("has_safety_risk"))
+                serious_flag = _parse_bool(meta.get("serious_condition_flag"))
+                name_uncertain = _parse_bool(meta.get("name_uncertain"))
+                method_description, method_warnings = parse_method_description(
+                    meta.get("method_description"), path.name
+                )
+                all_warnings.extend(method_warnings)
+                # Never auto-confirm: checked only when a description survived validation
+                # and the extract explicitly marks it as checked by the archivist.
+                method_checked = bool(method_description) and _parse_bool(
+                    meta.get("method_checked")
+                )
+                safety_note = (
+                    "Source flags this plant as poisonous/toxic; do not use. "
+                    if has_safety_risk
+                    else ""
+                ) + (
+                    "Serious condition in source; seek qualified medical care. "
+                    if serious_flag
+                    else "Historical use is not evidence of efficacy or safety; consult a qualified clinician."
+                )
                 sources_json = [
                     {
                         "citation": citation,
@@ -189,9 +310,11 @@ def ingest_book_extracts(
                     INSERT INTO remedies (
                         id, name, plant_or_material, part, use_category, region,
                         region_origin, evidence_label, has_safety_risk,
+                        serious_condition_flag, name_uncertain,
+                        method_description, method_checked,
                         evidence_summary, safety_note, source_type, sources_json
                     )
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                     ON CONFLICT(id) DO UPDATE SET
                         name = excluded.name,
                         plant_or_material = excluded.plant_or_material,
@@ -200,6 +323,11 @@ def ingest_book_extracts(
                         region = excluded.region,
                         region_origin = excluded.region_origin,
                         evidence_label = excluded.evidence_label,
+                        has_safety_risk = excluded.has_safety_risk,
+                        serious_condition_flag = excluded.serious_condition_flag,
+                        name_uncertain = excluded.name_uncertain,
+                        method_description = excluded.method_description,
+                        method_checked = excluded.method_checked,
                         evidence_summary = excluded.evidence_summary,
                         safety_note = excluded.safety_note,
                         source_type = excluded.source_type,
@@ -214,9 +342,13 @@ def ingest_book_extracts(
                         "goa_konkan",
                         f"Goa, Daman & Diu ({section})",
                         "not_yet_tested",
-                        0,
+                        1 if has_safety_risk else 0,
+                        1 if serious_flag else 0,
+                        1 if name_uncertain else 0,
+                        method_description or None,
+                        1 if method_checked else 0,
                         f"Historical ethnographic record (not clinical efficacy evidence): {paraphrase}",
-                        "Historical use is not evidence of efficacy or safety; consult a qualified clinician.",
+                        safety_note.strip(),
                         "historical_ethnography",
                         json.dumps(sources_json, ensure_ascii=False),
                     ),
@@ -285,6 +417,8 @@ def ingest_book_extracts(
 
     return {
         "ingested_count": len(ingested_ids),
+        "skipped_count": len(skipped_files),
+        "skipped_files": skipped_files,
         "warnings": all_warnings,
         "entries": ingested_ids,
     }
@@ -294,6 +428,7 @@ if __name__ == "__main__":
     logging.basicConfig(level=logging.INFO, format="%(levelname)s: %(message)s")
     summary = ingest_book_extracts()
     print(
-        f"Book ingestion complete: {summary['ingested_count']} entries ingested, "
+        f"Book ingestion complete: {summary['ingested_count']} rows loaded, "
+        f"{summary['skipped_count']} rows skipped, "
         f"{len(summary['warnings'])} warnings."
     )
