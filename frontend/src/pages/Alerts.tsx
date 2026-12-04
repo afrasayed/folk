@@ -101,8 +101,8 @@ export default function Alerts() {
           <button className="btn" onClick={refresh} disabled={busy === "refresh"}>
             {busy === "refresh" ? <span className="spinner" /> : "↻"} {t("Re-run alert rules")}
           </button>
-          <Link className="btn btn-primary" to="/observe">
-            {t("Report what happened")}
+          <Link className="btn btn-primary" to="/ask">
+            💬 {t("Ask FolkSense")}
           </Link>
         </div>
       </div>

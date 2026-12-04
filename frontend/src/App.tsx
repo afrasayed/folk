@@ -12,12 +12,10 @@ import CropDetail from "./pages/CropDetail";
 import Crops from "./pages/Crops";
 import Dashboard from "./pages/Dashboard";
 import Fields from "./pages/Fields";
-import Observations from "./pages/Observations";
 import Onboarding from "./pages/Onboarding";
 import Profile from "./pages/Profile";
-import RecordObservation from "./pages/RecordObservation";
 import Remedies from "./pages/Remedies";
-import Reliability from "./pages/Reliability";
+import Ask from "./pages/Ask";
 
 const STORAGE_KEY = "folksense.activeFarmer";
 const LANGUAGE_KEY = "folksense.language";
@@ -245,11 +243,12 @@ export default function App() {
           <Route path="crops" element={<Crops />} />
           <Route path="crops/new" element={<AddCrop />} />
           <Route path="crops/:cropId" element={<CropDetail />} />
-          <Route path="observe" element={<RecordObservation />} />
+          <Route path="ask" element={<Ask />} />
+          <Route path="observe" element={<Navigate to="/ask" replace />} />
           <Route path="remedies" element={<Remedies />} />
           <Route path="beliefs" element={<Navigate to="/remedies" replace />} />
-          <Route path="observations" element={<Observations />} />
-          <Route path="reliability" element={<Reliability />} />
+          <Route path="observations" element={<Navigate to="/ask" replace />} />
+          <Route path="reliability" element={<Navigate to="/ask" replace />} />
           <Route path="alerts" element={<Alerts />} />
           <Route path="fields" element={<Fields />} />
           <Route path="profile" element={<Profile />} />

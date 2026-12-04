@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import HealthChat from "../components/HealthChat";
 import { Badge, Banner, Card, Empty, Field, Spinner, useAsync } from "../components/ui";
 import api from "../lib/api";
 import { useI18n } from "../lib/i18n";
@@ -196,6 +197,7 @@ function ProblemResult({ section }: { section: any }) {
 
 export default function Remedies() {
   const { t } = useI18n();
+  const [tab, setTab] = useState<"remedies" | "assistant">("remedies");
   const meta = useAsync(() => api.folklensProblems(), []);
   const [query, setQuery] = useState("");
   const [submitted, setSubmitted] = useState("");
@@ -240,6 +242,33 @@ export default function Remedies() {
         </div>
       </section>
 
+      <div className="tabs" role="tablist" aria-label={t("Remedies")}>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={tab === "remedies"}
+          className={`tab ${tab === "remedies" ? "active" : ""}`}
+          onClick={() => setTab("remedies")}
+        >
+          {t("Home remedies")}
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={tab === "assistant"}
+          className={`tab ${tab === "assistant" ? "active" : ""}`}
+          onClick={() => setTab("assistant")}
+        >
+          🩺 {t("Health assistant")}
+        </button>
+      </div>
+
+      {tab === "assistant" ? (
+        <Card>
+          <HealthChat />
+        </Card>
+      ) : (
+      <>
       <Banner kind="warn">
         <strong>{t("Not a substitute for a doctor.")}</strong>{" "}
         {t("For anything serious, or if you are unsure, visit your nearest health centre. In an emergency call 108.")}
@@ -319,6 +348,8 @@ export default function Remedies() {
             <ProblemResult key={s.problem} section={s} />
           ))}
         </div>
+      )}
+      </>
       )}
     </div>
   );

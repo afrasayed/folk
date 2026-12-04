@@ -31,7 +31,14 @@ class Settings(BaseSettings):
 
     # AI interpretation
     gemini_api_key: str = ""
-    gemini_model: str = "gemini-2.0-flash"
+    gemini_model: str = "gemini-3.1-flash-lite"
+
+    # Chatbot web research (Tier 2) when a sign is not in the folk collection.
+    # search_provider: "duckduckgo" (keyless, default) or "none" (no web search
+    # without Gemini). admin_token protects /api/admin/web-lookups; empty = off.
+    search_provider: str = "duckduckgo"
+    research_user_agent: str = "FolkSenseResearch/1.0 (farm advisory app; folk weather sign lookup)"
+    admin_token: str = ""
 
     # Speech to text
     speech_provider: str = ""

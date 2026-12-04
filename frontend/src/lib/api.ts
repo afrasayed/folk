@@ -147,6 +147,12 @@ export const api = {
 
   interpret: (body: { text: string; language: string }) =>
     post("/observations/interpret", body),
+  folkChat: (body: {
+    farmer_id: string;
+    language: string;
+    messages: { role: "user" | "assistant"; text: string }[];
+    pending?: { question: string; sign_codes: string[]; topic: string; pair?: string } | null;
+  }) => post("/observations/chat", body),
   voice: (form: FormData) => request("/observations/voice", { method: "POST", body: form }),
   saveObservation: (body: any) => post("/observations", body),
   observations: (farmerId: string, includeDemo = true) =>
@@ -219,6 +225,16 @@ export const api = {
     return get(`/folklens/remedies/search?${q.toString()}`);
   },
   folklensReference: () => get("/folklens/reference"),
+
+  // Human-health assistant (Remedies page): separate session, no shared history.
+  healthChat: (body: {
+    session_id: string;
+    message: string;
+    language: string;
+    action?: "edit_medicines" | "edit_allergies";
+  }) =>
+    post("/remedies/health-chat", body),
+  healthChatReset: (body: { session_id: string; language: string }) => post("/remedies/health-chat/reset", body),
 };
 
 export default api;

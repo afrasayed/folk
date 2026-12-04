@@ -7,6 +7,7 @@ from datetime import datetime, timedelta, timezone
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile
 from sqlalchemy import func, select
+from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session, selectinload
 
 from ..constants import (
@@ -28,7 +29,7 @@ from ..schemas import (
     OccurrenceUpdate,
 )
 from ..serializers import observation_dict
-from ..services import advisory, auth, interpretation, speech, validation
+from ..services import advisory, auth, folk_chat, interpretation, speech, validation
 from ..seed import DEMO_TAG, load_demo_dataset
 
 logger = logging.getLogger("folksense.observations")
@@ -71,6 +72,48 @@ def interpret_text(payload: InterpretRequest) -> dict:
         "requires_confirmation": True,
         **_options_payload(),
     }
+
+
+class ChatTurn(BaseModel):
+    role: str = Field("user", pattern="^(user|assistant)$")
+    text: str = Field("", max_length=2000)
+
+
+class PendingQuestion(BaseModel):
+    """The clarifying question the bot asked last turn (and the sign it is about)."""
+
+    question: str = Field("", max_length=400)
+    sign_codes: list[str] = Field(default_factory=list, max_length=6)
+    topic: str = Field("", max_length=200)
+    pair: str = Field("", max_length=40)  # sign-pair question (owl, fox_jackal, snake, weaver)
+
+
+class ChatRequest(BaseModel):
+    farmer_id: str
+    language: str = "en"
+    messages: list[ChatTurn] = Field(default_factory=list, max_length=40)
+    pending: PendingQuestion | None = None
+
+
+@router.post("/api/observations/chat")
+def folk_assistant_chat(
+    payload: ChatRequest,
+    account: Account = Depends(auth.get_current_account),
+    db: Session = Depends(get_db),
+) -> dict:
+    """FolkSense chatbot turn: reply, prevention, actions and a monthly risk chart."""
+    farmer = auth.owned_farmer(db, account, payload.farmer_id)
+    try:
+        result = folk_chat.chat(
+            db, farmer, [m.model_dump() for m in payload.messages], payload.language,
+            payload.pending.model_dump() if payload.pending else None,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    except folk_chat.ChatUnavailable as exc:
+        raise HTTPException(status_code=503, detail=str(exc))
+    result["language"] = payload.language
+    return result
 
 
 @router.post("/api/observations/voice")

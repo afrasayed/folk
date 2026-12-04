@@ -20,10 +20,8 @@ function sameOriginLink(link: string): string {
 const NAV = [
   { to: "/", label: "My Farm", end: true },
   { to: "/crops", label: "Crops" },
-  { to: "/observe", label: "Record observation" },
+  { to: "/ask", label: "Ask FolkSense" },
   { to: "/remedies", label: "Remedies" },
-  { to: "/observations", label: "Observations" },
-  { to: "/reliability", label: "Reliability" },
   { to: "/alerts", label: "Alerts", badge: true },
   { to: "/fields", label: "Fields" },
   { to: "/profile", label: "Profile" },

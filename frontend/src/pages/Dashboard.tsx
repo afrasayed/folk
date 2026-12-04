@@ -43,6 +43,14 @@ export default function Dashboard() {
 
   const weather = forecast.data;
   const weatherDays = (weather?.daily ?? []).slice(0, 5);
+  const rainValues = weatherDays.map((d: any) => d.rainfall_mm).filter((v: any) => typeof v === "number");
+  // never count a missing day as zero rain
+  const rainTotal =
+    rainValues.length === weatherDays.length && rainValues.length > 0
+      ? rainValues.reduce((a: number, b: number) => a + b, 0)
+      : null;
+  const temps = weatherDays.map((d: any) => d.temp_max_c).filter((v: any) => typeof v === "number");
+  const hottest = temps.length ? Math.max(...temps) : null;
   const place = farmer.village || farmer.district;
 
   /* Save the phone's position to the farmer profile so the forecast (and the
@@ -111,8 +119,8 @@ export default function Dashboard() {
             <Link className="btn btn-lime" to="/crops/new">
               + {t("Add crop")}
             </Link>
-            <Link className="btn btn-glass" to="/observe">
-              ✎ {t("Record observation")}
+            <Link className="btn btn-glass" to="/ask">
+              💬 {t("Ask FolkSense")}
             </Link>
             <Link className="btn btn-glass" to="/alerts">
               ⚑ {t("Alerts")} {alerts.data?.unread ? `(${alerts.data.unread})` : ""}
@@ -127,23 +135,21 @@ export default function Dashboard() {
             <span>{farmer.region}</span>
           </div>
           <div className="dash-stat">
-            <small>{t("Pending observations")}</small>
-            <b>{overview.loading ? "…" : overview.data?.pending_observations ?? 0}</b>
-            <span>{t("{n} evaluated", { n: overview.data?.evaluated_observations ?? 0 })}</span>
-          </div>
-          <div className="dash-stat">
             <small>{t("Unread alerts")}</small>
             <b className="accent">{alerts.loading ? "…" : alerts.data?.unread ?? 0}</b>
             <span>{t("{n} total alerts", { n: alertList.length })}</span>
           </div>
           <div className="dash-stat">
-            <small>{t("Overall hit rate")}</small>
-            <b className="accent">{overview.loading ? "…" : pct(overview.data?.overall_hit_rate)}</b>
-            <span>
-              {overview.data?.scored_observations
-                ? t("{n} scored observations", { n: overview.data.scored_observations })
-                : t("Needs evaluated observations")}
-            </span>
+            <small>{t("Rain next 5 days")}</small>
+            <b className="accent">
+              {forecast.loading ? "…" : rainTotal === null ? "—" : `${num(rainTotal)} mm`}
+            </b>
+            <span>{weather?.location?.label ?? "Open-Meteo"}</span>
+          </div>
+          <div className="dash-stat">
+            <small>{t("Hottest day ahead")}</small>
+            <b>{forecast.loading ? "…" : hottest === null ? "—" : `${num(hottest, 0)}°C`}</b>
+            <span>{t("Forecast")}</span>
           </div>
         </div>
       </section>
@@ -351,13 +357,11 @@ export default function Dashboard() {
             </div>
           </Card>
 
-          {!overview.loading && !overview.data?.has_demo_dataset && (
-            <Banner kind="demo">
-              Want to see how reliability is calculated? Load the clearly labelled historical
-              demo set from the{" "}
-              <Link to="/observations">observations page</Link>.
-            </Banner>
-          )}
+          <Banner kind="info">
+            {t("Got a pest, disease or weather worry?")}{" "}
+            <Link to="/ask">{t("Ask FolkSense")}</Link>{" "}
+            {t("for prevention tips and when it usually strikes in your area.")}
+          </Banner>
         </div>
       </div>
     </div>

@@ -15,7 +15,7 @@ from . import worker
 from .config import settings
 from .database import SessionLocal, init_db
 from .routers import auth as auth_router
-from .routers import crops, farmers, folklens, insights, observations
+from .routers import admin, crops, farmers, folklens, health_chat, insights, observations
 from .seed import bootstrap
 from .services import auth as auth_service
 
@@ -58,6 +58,18 @@ async def lifespan(app: FastAPI):
         folklens_service.ensure_catalog()
     except Exception as exc:  # noqa: BLE001 - the rest of the app must still start
         logger.exception("FolkLens catalogue setup failed: %s", exc)
+
+    # Human-health plant catalogue (backend/data/health/plants_*.json).
+    try:
+        from .services import health_plants
+
+        db = SessionLocal()
+        try:
+            health_plants.ensure_loaded(db)
+        finally:
+            db.close()
+    except Exception as exc:  # noqa: BLE001 - the rest of the app must still start
+        logger.warning("health plant catalogue not loaded: %s", exc.__class__.__name__)
 
     if settings.worker_enabled:
         worker.start_scheduler()
@@ -131,6 +143,8 @@ app.include_router(crops.router)
 app.include_router(observations.router)
 app.include_router(insights.router)
 app.include_router(folklens.router)
+app.include_router(admin.router)
+app.include_router(health_chat.router)
 
 
 @app.exception_handler(ValueError)

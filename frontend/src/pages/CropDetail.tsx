@@ -96,8 +96,8 @@ export default function CropDetail() {
           <Link className="btn" to="/crops">
             ← {t("All crops")}
           </Link>
-          <Link className="btn btn-primary" to="/observe">
-            ✎ {t("Record observation")}
+          <Link className="btn btn-primary" to="/ask">
+            💬 {t("Ask FolkSense")}
           </Link>
         </div>
       </div>

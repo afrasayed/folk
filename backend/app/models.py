@@ -473,3 +473,53 @@ class AppMeta(Base):
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=utcnow, onupdate=utcnow
     )
+
+
+class HealthPlant(Base):
+    """A medicinal plant record for the human-health assistant (Remedies page).
+
+    Loaded from backend/data/health/plants_*.json (upsert by id), with
+    health_safety_overrides.json merged on top. Plant data only: no user
+    messages or health details are ever stored here or anywhere else.
+    """
+
+    __tablename__ = "health_plants"
+
+    id: Mapped[str] = mapped_column(String(120), primary_key=True)
+    names: Mapped[dict] = mapped_column(JSON, default=dict)
+    botanical: Mapped[str] = mapped_column(String(200), default="")
+    parts: Mapped[list] = mapped_column(JSON, default=list)
+    uses: Mapped[list] = mapped_column(JSON, default=list)
+    cited: Mapped[str] = mapped_column(Text, default="")
+    name_clash_with: Mapped[list] = mapped_column(JSON, default=list)
+    risk: Mapped[str] = mapped_column(String(40), default="")
+    pregnancy_caution: Mapped[bool] = mapped_column(Boolean, default=False)
+    caution_note: Mapped[str] = mapped_column(Text, default="")
+    emergency_only_uses: Mapped[list] = mapped_column(JSON, default=list)
+    endangered_wild: Mapped[bool] = mapped_column(Boolean, default=False)
+    source_file: Mapped[str] = mapped_column(String(120), default="")
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
+
+
+class WebLookup(Base):
+    """A chatbot web lookup: a sign that is not in the folk collection (Tier 2),
+    or the science check for a matched sign (query_key "science:<sign id>",
+    label SCIENCE_STRONG / SCIENCE_PARTIAL / SCIENCE_NONE / SCIENCE_UNKNOWN).
+
+    Saved for human review only: nothing here is added to the catalogue
+    automatically. status: unreviewed | approved | rejected.
+    """
+
+    __tablename__ = "web_lookups"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    query: Mapped[str] = mapped_column(String(300), index=True)
+    query_key: Mapped[str] = mapped_column(String(300), index=True)
+    language: Mapped[str] = mapped_column(String(8), default="en")
+    label: Mapped[str] = mapped_column(String(40))
+    summary: Mapped[str] = mapped_column(Text, default="")
+    science: Mapped[str] = mapped_column(Text, default="")
+    sources: Mapped[list] = mapped_column(JSON, default=list)
+    provider: Mapped[str] = mapped_column(String(40), default="")
+    status: Mapped[str] = mapped_column(String(20), default="unreviewed", index=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, index=True)
